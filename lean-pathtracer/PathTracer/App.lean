@@ -35,7 +35,7 @@ def toneMap (a : FloatArray) (spp : Nat) (out : ByteArray) : ByteArray :=
 structure LeanCpu where
   bands : Array FloatArray
 
-def LeanCpu.new (w h : Nat) (nb : Nat := 64) : LeanCpu :=
+def LeanCpu.new (w h : Nat) (nb : Nat := 16) : LeanCpu :=
   ⟨(Array.range nb).map fun b =>
     let rows := (b + 1) * h / nb - b * h / nb
     FloatArray.mk (Array.replicate (3 * w * rows) 0)⟩
@@ -53,7 +53,14 @@ def LeanCpu.frame (st : LeanCpu) (s : Scene) (cam : FloatArray) (w h accum seed 
       let band := Fast.renderBand s cam w h (b * h / nb) ((b + 1) * h / nb) seed spp band
       (band, toneMap band total (ByteArray.emptyWithCapacity (band.size / 3 * 4)))
   let done := tasks.map Task.get
-  (⟨done.map (·.1)⟩, done.foldl (fun acc r => acc ++ r.2) (ByteArray.emptyWithCapacity (w * h * 4)))
+  -- Single preallocated buffer + ordered copySlice per band: same bytes as the
+  -- old `foldl ++` chain, but each band's bytes are copied exactly once with no
+  -- intermediate reallocations.
+  let total4 := w * h * 4
+  let out := ByteArray.emptyWithCapacity total4
+  let (_, out) := done.foldl (fun (off, out) r =>
+    (off + r.2.size, r.2.copySlice 0 out off r.2.size)) (0, out)
+  (⟨done.map (·.1)⟩, out)
 
 /-! ## Backends -/
 
@@ -155,7 +162,8 @@ def timeFrames (secs : Float) (frame : Nat → IO Unit) : IO Float := do
   let t1 ← IO.monoNanosNow
   return (n - 1).toFloat / ((t1 - t0).toFloat / 1e9)
 
-def bench (w h : Nat) (secs : Float) (screens : Nat) (only : Option String := none) : IO Unit := do
+def bench (w h : Nat) (secs : Float) (screens : Nat) (only : Option String := none)
+    (nb : Nat := 16) : IO Unit := do
   let want (b : String) := only.all (· == b)
   let s := cornell
   let camBuf := ({} : Camera).toBuffer (w.toFloat / h.toFloat)
@@ -193,7 +201,7 @@ def bench (w h : Nat) (secs : Float) (screens : Nat) (only : Option String := no
     let fps ← timeFrames secs fun i => cRender camBuf i.toUInt32 (i + 1).toUInt32 1 maxDepth
     cms ← report "C (CPU)" fps 1
   if want "lean" then
-    let leanRef ← IO.mkRef (LeanCpu.new w h)
+    let leanRef ← IO.mkRef (LeanCpu.new w h nb)
     let fps ← timeFrames secs fun i => do
       let st ← leanRef.modifyGet fun st => (st, ⟨#[]⟩)   -- take ownership: keeps bands unique
       let (st, _) := st.frame s camBuf w h i (i + 1) 1
@@ -207,7 +215,7 @@ def bench (w h : Nat) (secs : Float) (screens : Nat) (only : Option String := no
       writePPM "shot_metal.ppm" w h (← readRGBA 1)
     cRender camBuf 0 7 screens.toUInt32 maxDepth
     writePPM "shot_c.ppm" w h (← readRGBA 2)
-    let (_, img) := (LeanCpu.new w h).frame s camBuf w h 0 7 screens
+    let (_, img) := (LeanCpu.new w h nb).frame s camBuf w h 0 7 screens
     writePPM "shot_lean.ppm" w h img
     IO.println s!"wrote {(if hasMetal then "shot_metal.ppm " else "")}shot_c.ppm shot_lean.ppm ({screens} spp)"
 

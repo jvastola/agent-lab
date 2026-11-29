@@ -4,7 +4,7 @@ open PathTracer
 
 def usage : String := "usage:
   pathtracer [view] [W H] [scale]      real-time viewer (default 640 360, window scale 2)
-  pathtracer bench [W H] [secs] [spp]  headless benchmark, all backends (+ screenshots at spp)
+  pathtracer bench [W H] [secs] [spp] [bands]  headless benchmark (+ screenshots at spp; Lean bands, default 16)
   pathtracer render [W H SPP] [out.ppm]  original verified offline renderer"
 
 def main (args : List String) : IO Unit := do
@@ -13,6 +13,7 @@ def main (args : List String) : IO Unit := do
   | some "bench" =>
     App.bench (nums[0]?.getD 640) (nums[1]?.getD 360) ((nums[2]?.getD 3).toFloat) (nums[3]?.getD 256)
       (args.find? (· ∈ ["metal", "c", "lean"]))
+      (nums[4]?.getD 16)
   | some "render" =>
     let w := nums[0]?.getD 320
     let h := nums[1]?.getD 240

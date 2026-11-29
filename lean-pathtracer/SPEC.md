@@ -207,6 +207,8 @@ Normal form (target): hot path = straight-line Float ops + tail calls + in-place
 | H3 | Lean within 2x of C after uniqueness fixes | `bench 640 360 4 0 lean` vs `… c` | OPEN (now ~4x: 1.5 vs 5.7) |
 | H4 | All three backends agree on converged image | `bench … 256`, compare shot_*.ppm | OPEN (needs GPU; headless here) |
 | H5 | `bench` usable without Metal device | `bench 320 180 2 0 lean` headless | CONFIRMED (skips Metal w/ note) |
+| H6 | Fewer bands (≃ core count) beat 64 | `bench 640 360 3 0 lean NB`, NB ∈ {4,8,16,32,64,128} | WEAK CONFIRM: 8/16/32/128 ≈ 3.0–3.5, 64 ≈ 2.4–2.7 pre-fix; high thermal variance. Default bands 64 → 16 |
+| H7 | `foldl ++` concat costs a frame pass | copySlice into one preallocated buffer; `cmp` screenshots | CONFIRMED identical output; 64-band case 2.4 → 3.4 Msamples/s (same-day, confounded by cooling — treat as small-positive/no-harm) |
 
 Reference-baseline noise noted: the `original` single-threaded timing varies
 run to run on this Air (0.2–0.8 Msamples/s); absolute Msamples/s is the stable
@@ -266,6 +268,15 @@ comparator, not the ratio.
   Stating this plainly: the "verified optimizer" story covers `accumSpec→accumLoop`
   and memory-safety/totality; end-to-end pixel-equality rests on testing. That is
   the precise gap.
+
+## Update (benchmark round 2: scheduling + handoff)
+
+- `LeanCpu.frame` now assembles the frame with one preallocated `ByteArray` +
+  ordered `copySlice` per band instead of the `foldl ++` chain (byte-identical,
+  proven by `cmp`). Default bands 64 → 16.
+- Back-to-back same-window measurement (640×360, 3 s): Lean 2.4 vs C 8.9
+  Msamples/s ⇒ H3 still OPEN at ~3.7x. Remaining gap is float64-vs-float32
+  arithmetic + GC/refcount traffic, per §16 — needs the Phase-C fast lane.
 
 ## Gaps (consolidated)
 
