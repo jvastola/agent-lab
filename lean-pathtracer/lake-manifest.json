@@ -1,0 +1,6 @@
+{"version": "1.3.0",
+ "packagesDir": ".lake/packages",
+ "packages": [],
+ "name": "pathtracer",
+ "lakeDir": ".lake",
+ "fixedToolchain": false}

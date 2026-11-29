@@ -1,0 +1,29 @@
+cabal-version:      3.0
+name:               agent-lab
+version:            0.1.0.0
+synopsis:           Search-then-answer agent core in Haskell (base only)
+license:            MIT
+author:             agent-lab
+build-type:         Simple
+
+library
+  exposed-modules:  AgentLab
+  hs-source-dirs:   src
+  build-depends:    base >= 4.13 && < 5
+  default-language: Haskell2010
+  ghc-options:      -Wall
+
+executable agent-lab
+  main-is:          Main.hs
+  hs-source-dirs:   app
+  build-depends:    base >= 4.13 && < 5, agent-lab
+  default-language: Haskell2010
+  ghc-options:      -Wall
+
+test-suite spec
+  type:             exitcode-stdio-1.0
+  main-is:          Spec.hs
+  hs-source-dirs:   test
+  build-depends:    base >= 4.13 && < 5, agent-lab
+  default-language: Haskell2010
+  ghc-options:      -Wall

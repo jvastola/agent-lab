@@ -1,0 +1,18 @@
+[project]
+name = "agent-lab"
+version = "0.1.0"
+description = "Tiny LangGraph search-then-answer agent"
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = [
+    "langchain-ollama>=1.1.0",
+    "langgraph>=1.2.10",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

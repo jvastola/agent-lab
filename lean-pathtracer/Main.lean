@@ -1,0 +1,25 @@
+import PathTracer.App
+
+open PathTracer
+
+def usage : String := "usage:
+  pathtracer [view] [W H] [scale]      real-time viewer (default 640 360, window scale 2)
+  pathtracer bench [W H] [secs] [spp]  headless benchmark, all backends (+ screenshots at spp)
+  pathtracer render [W H SPP] [out.ppm]  original verified offline renderer"
+
+def main (args : List String) : IO Unit := do
+  let nums := args.filterMap String.toNat?
+  match args.head? with
+  | some "bench" =>
+    App.bench (nums[0]?.getD 640) (nums[1]?.getD 360) ((nums[2]?.getD 3).toFloat) (nums[3]?.getD 256)
+      (args.find? (· ∈ ["metal", "c", "lean"]))
+  | some "render" =>
+    let w := nums[0]?.getD 320
+    let h := nums[1]?.getD 240
+    let spp := nums[2]?.getD 64
+    let out := (args.find? (·.endsWith ".ppm")).getD "out.ppm"
+    let t0 ← IO.monoMsNow
+    IO.FS.writeBinFile out (toPPM (render w h spp))
+    IO.println s!"wrote {out} ({w}x{h} @ {spp} spp) in {(← IO.monoMsNow) - t0} ms"
+  | some "help" | some "--help" => IO.println usage
+  | _ => App.viewer (nums[0]?.getD 640) (nums[1]?.getD 360) (nums[2]?.getD 2)
