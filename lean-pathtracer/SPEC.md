@@ -209,6 +209,7 @@ Normal form (target): hot path = straight-line Float ops + tail calls + in-place
 | H5 | `bench` usable without Metal device | `bench 320 180 2 0 lean` headless | CONFIRMED (skips Metal w/ note) |
 | H6 | Fewer bands (≃ core count) beat 64 | `bench 640 360 3 0 lean NB`, NB ∈ {4,8,16,32,64,128} | WEAK CONFIRM: 8/16/32/128 ≈ 3.0–3.5, 64 ≈ 2.4–2.7 pre-fix; high thermal variance. Default bands 64 → 16 |
 | H7 | `foldl ++` concat costs a frame pass | copySlice into one preallocated buffer; `cmp` screenshots | CONFIRMED identical output; 64-band case 2.4 → 3.4 Msamples/s (same-day, confounded by cooling — treat as small-positive/no-harm) |
+| H8 | NEE cuts variance ≥10x at fixed spp, unbiased | `bench 320 180 1 4/64 c`; MSE(4spp, 64spp-ref) old vs new; means vs old-256spp and verified `render` | CONFIRMED: MSE 14540 → 292 (~50x); means 143.2 (new64) vs 142.0 (old256); first cut π× too bright (219), caught by verified-renderer cross-check, fixed in all 3 backends |
 
 Reference-baseline noise noted: the `original` single-threaded timing varies
 run to run on this Air (0.2–0.8 Msamples/s); absolute Msamples/s is the stable

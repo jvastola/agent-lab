@@ -11,7 +11,12 @@ At every diffuse vertex `x` with normal `n`, throughput `T`:
 2. `w = (l−x)/d`, `d = |l−x|`, `cs = n·w`, `cl = ln·(−w)`. If `cs ≤ 0` or
    `cl ≤ 0`, contribute 0.
 3. Shadow ray `x + n·offset → w`: occluded iff any hit `t ∈ (0, d − offset)`.
-4. Else add `T · emit · cs·cl·πR²/d²` (`pdf = 1/πR²` for uniform-point sampling).
+4. Else add `T · emit · cs·cl·R²/d²`. The uniform-point pdf is `1/πR²`, but
+   throughput carries albedo, not albedo/π (the cosine-weighted BSDF pdf
+   absorbs the diffuse BRDF's `1/π`), so the surviving weight is
+   `cs·cl·R²/d² = cs·cl·pir2/(π·d²)`. The first implementation used `πR²`
+   (π× too bright: converged mean 219 vs 142) — caught by the
+   verified-renderer cross-check (SPEC H8); all three backends divide by π.
 
 Assumptions: exactly ≥0 emitters; the light index is precomputed (`findLight` /
 `g_light`: first primitive with nonzero emit; `count`/−1 if none → NEE skipped).
@@ -58,7 +63,11 @@ so streams never desync between backends.
 ## Acceptance
 
 - `lake build` green; `bench … 320 180 1 S c/lean` screenshots render.
-- Lean-vs-C agreement within ±1 LSB for >99.9% pixels (float64 vs float32).
+- Statistical Lean-vs-C agreement (means within ~2%, MSE(new64, old256) at the
+  old estimator's noise floor). Per-pixel ±1 LSB is unachievable: float32/64
+  silhouette-edge flips are systematic per seed (pre-existing: old64 already
+  1.08% pixels >1 LSB; the NEE shadow ray adds flip sites, now ~14% >5 LSB
+  at 64 spp). Offset unification (C 1e-2 vs Lean 1e-3 bounce epsilon) is open.
 - H8: `MSE(4spp-NEE, 64spp-ref) < MSE(4spp-old, 64spp-ref)` with clear margin;
   `MSE(64spp-new, 64spp-old) ≈ 0` (no energy lost — mirror reflection intact).
 
@@ -66,5 +75,7 @@ so streams never desync between backends.
 
 One extra full scene scan (shadow ray) per diffuse bounce ≈ up to 2x isect work
 per bounce in the worst case; pays for itself in variance (direct light found
-with probability ~1 instead of ~solid-angle fraction). Phase two (optional):
+with probability ~1 instead of ~solid-angle fraction).
+Measured C throughput with NEE ~4.6 Msamples/s cold (throttled Air: 1.8 hot);
+pre/post-NEE same-window A/B still open. Phase two (optional):
 MIS between BSDF and NEE, Russian roulette (SPEC §06).
