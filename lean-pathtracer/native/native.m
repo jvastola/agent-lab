@@ -82,9 +82,10 @@ lean_obj_res pt_poll(void) {
 // ------------------------------------------------------------- shared ------
 typedef struct { float a[4], c[4], n[4], col[4], emit[4]; } Prim;   // 20 floats, matches Lean stride
 typedef struct { float pos[4], fwd[4], right[4], up[4]; } Cam;
-typedef struct { uint32_t w, h, seed, accum, spp, count, maxDepth, pad; float tanHalf, aspect, p0, p1; } Uni;
+typedef struct { uint32_t w, h, seed, accum, spp, count, maxDepth, light; float tanHalf, aspect, p0, p1; } Uni;
 
 static Prim* g_scene; static uint32_t g_count; static int g_rw, g_rh;
+static int g_light = -1; static float g_pir2 = 0;  // NEE: emitter index + pi*R^2
 
 static void load_scene(b_lean_obj_arg scene) {
   size_t n = lean_sarray_size(scene);
@@ -94,6 +95,14 @@ static void load_scene(b_lean_obj_arg scene) {
   g_scene = malloc(sizeof(Prim) * g_count);
   float* dst = (float*)g_scene;
   for (size_t i = 0; i < g_count * 20; ++i) dst[i] = (float)src[i];
+  g_light = -1; g_pir2 = 0;
+  for (uint32_t k = 0; k < g_count; ++k) {
+    if (g_scene[k].emit[0] != 0 || g_scene[k].emit[1] != 0 || g_scene[k].emit[2] != 0) {
+      g_light = (int)k;
+      g_pir2 = 3.14159265f * g_scene[k].a[2] * g_scene[k].a[2];
+      break;
+    }
+  }
 }
 
 static void load_cam(b_lean_obj_arg cam, Cam* c, Uni* u) {
@@ -102,7 +111,7 @@ static void load_cam(b_lean_obj_arg cam, Cam* c, Uni* u) {
     c->pos[i] = s[i]; c->fwd[i] = s[3 + i]; c->right[i] = s[6 + i]; c->up[i] = s[9 + i];
   }
   c->pos[3] = c->fwd[3] = c->right[3] = c->up[3] = 0;
-  u->tanHalf = s[12]; u->aspect = s[13];
+  u->tanHalf = s[12]; u->aspect = s[13]; u->p0 = g_pir2;
 }
 
 // ---------------------------------------------------------------- metal ----
@@ -133,7 +142,7 @@ lean_obj_res pt_metal_init(b_lean_obj_arg src, b_lean_obj_arg scene, uint32_t w,
 
 lean_obj_res pt_metal_render(b_lean_obj_arg cam, uint32_t accum, uint32_t seed, uint32_t spp, uint32_t depth) {
   @autoreleasepool {
-    Cam c; Uni u = {(uint32_t)g_rw, (uint32_t)g_rh, seed, accum, spp, g_count, depth, 0, 0, 0, 0, 0};
+    Cam c; Uni u = {(uint32_t)g_rw, (uint32_t)g_rh, seed, accum, spp, g_count, depth, (uint32_t)g_light, 0, 0, 0, 0};
     load_cam(cam, &c, &u);
     id<MTLCommandBuffer> cb = [g_q commandBuffer];
     id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
@@ -197,7 +206,7 @@ static void c_pixel(const Cam* cam, const Uni* u, uint32_t x, uint32_t y) {
     for (int i = 0; i < 3; ++i) d[i] = cam->fwd[i] + sx * cam->right[i] + sy * cam->up[i];
     float il = 1 / sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
     for (int i = 0; i < 3; ++i) d[i] *= il;
-    float T[3] = {1, 1, 1}, L[3] = {0, 0, 0};
+    float T[3] = {1, 1, 1}, L[3] = {0, 0, 0}; int spec = 1;
     for (uint32_t depth = 0; depth < u->maxDepth; ++depth) {
       float best = 1e30f; int bk = -1;
       for (uint32_t k = 0; k < u->count; ++k) {
@@ -210,14 +219,44 @@ static void c_pixel(const Cam* cam, const Uni* u, uint32_t x, uint32_t y) {
       for (int i = 0; i < 3; ++i) hp[i] = o[i] + best * d[i];
       for (int i = 0; i < 3; ++i) n[i] = p->a[0] == 0 ? (hp[i] - p->c[i]) / p->a[2] : p->n[i];
       if (n[0] * d[0] + n[1] * d[1] + n[2] * d[2] > 0) for (int i = 0; i < 3; ++i) n[i] = -n[i];
-      for (int i = 0; i < 3; ++i) { L[i] += T[i] * p->emit[i]; T[i] *= p->col[i]; }
+      for (int i = 0; i < 3; ++i) { if (spec || p->a[1] == 1.0f) L[i] += T[i] * p->emit[i]; T[i] *= p->col[i]; }
       if (T[0] + T[1] + T[2] == 0) break;
       for (int i = 0; i < 3; ++i) o[i] = hp[i] + n[i] * 1e-2f;
       if (p->a[1] == 1.0f) {
         float dn = 2 * (d[0] * n[0] + d[1] * n[1] + d[2] * n[2]);
         for (int i = 0; i < 3; ++i) d[i] -= dn * n[i];
       } else {
-        uint32_t a1 = pcg(rng), a2 = pcg(a1); rng = a2;
+        uint32_t a1 = pcg(rng), a2 = pcg(a1);
+        uint32_t b1 = pcg(a2), b2 = pcg(b1); rng = b2;
+        spec = 0;
+        if (g_light >= 0 && p->emit[0] == 0 && p->emit[1] == 0 && p->emit[2] == 0) {
+          const Prim* q = &g_scene[g_light];
+          float rr = q->a[2] * sqrtf(to_unit(b1));
+          float ph = 6.2831853f * to_unit(b2);
+          float lax = fabsf(q->n[0]) > 0.1f ? 0 : 1, lay = fabsf(q->n[0]) > 0.1f ? 1 : 0;
+          float lu[3] = {lay * q->n[2], -lax * q->n[2], lax * q->n[1] - lay * q->n[0]};
+          float ul2 = 1 / sqrtf(lu[0] * lu[0] + lu[1] * lu[1] + lu[2] * lu[2]);
+          for (int i = 0; i < 3; ++i) lu[i] *= ul2;
+          float lv[3] = {q->n[1] * lu[2] - q->n[2] * lu[1], q->n[2] * lu[0] - q->n[0] * lu[2], q->n[0] * lu[1] - q->n[1] * lu[0]};
+          float cp = cosf(ph) * rr, sp = sinf(ph) * rr;
+          float lp[3] = {q->c[0] + cp * lu[0] + sp * lv[0], q->c[1] + cp * lu[1] + sp * lv[1], q->c[2] + cp * lu[2] + sp * lv[2]};
+          float w[3] = {lp[0] - o[0], lp[1] - o[1], lp[2] - o[2]};
+          float d2 = w[0] * w[0] + w[1] * w[1] + w[2] * w[2], dist = sqrtf(d2);
+          float cs = (n[0] * w[0] + n[1] * w[1] + n[2] * w[2]) / dist;
+          float cn = (q->n[0] * w[0] + q->n[1] * w[1] + q->n[2] * w[2]) / dist;
+          if (cs > 0 && cn < 0) {
+            float wd[3] = {w[0] / dist, w[1] / dist, w[2] / dist};
+            float sbest = 0; int shit = 0;
+            for (uint32_t k = 0; k < u->count; ++k) {
+              float t = c_isect(&g_scene[k], o, wd);
+              if (t > 0 && (!shit || t < sbest)) { sbest = t; shit = 1; }
+            }
+            if (!shit || sbest >= dist - 1e-3f) {
+              float g = cs * (-cn) / d2 * g_pir2 / 3.14159265f;  // R^2/d^2: throughput holds albedo, BRDF 1/pi survives
+              for (int i = 0; i < 3; ++i) L[i] += T[i] * q->emit[i] * g;
+            }
+          }
+        }
         float phi = 6.2831853f * to_unit(a1), u2 = to_unit(a2), sq = sqrtf(u2);
         float ax = fabsf(n[0]) > 0.1f ? 0 : 1, ay = fabsf(n[0]) > 0.1f ? 1 : 0;
         float uu[3] = {ay * n[2], -ax * n[2], ax * n[1] - ay * n[0]};
@@ -252,7 +291,7 @@ lean_obj_res pt_c_init(b_lean_obj_arg scene, uint32_t w, uint32_t h) {
 }
 
 lean_obj_res pt_c_render(b_lean_obj_arg cam, uint32_t accum, uint32_t seed, uint32_t spp, uint32_t depth) {
-  __block Cam c; __block Uni u = {(uint32_t)g_rw, (uint32_t)g_rh, seed, accum, spp, g_count, depth, 0, 0, 0, 0, 0};
+  __block Cam c; __block Uni u = {(uint32_t)g_rw, (uint32_t)g_rh, seed, accum, spp, g_count, depth, (uint32_t)g_light, 0, 0, 0, 0};
   load_cam(cam, &c, &u);
   dispatch_apply((size_t)g_rh, dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^(size_t y) {
     for (uint32_t x = 0; x < u.w; ++x) c_pixel(&c, &u, x, (uint32_t)y);

@@ -22,6 +22,7 @@ def tiny : Float := 1e-9
 def offset : Float := 1e-3
 def tenth : Float := 0.1
 def twoPi : Float := 6.283185307179586
+def pi : Float := 3.141592653589793
 
 /-- Ray-primitive distance, or 0 for a miss. -/
 @[inline] def isect (s : Scene) (k : Fin s.count) (ox oy oz dx dy dz : Float) : Float :=
@@ -75,8 +76,75 @@ where
   let b := img[i+2]!
   img |>.set! i (r + lr) |>.set! (i+1) (g + lg) |>.set! (i+2) (b + lb)
 
-/-- One path. Throughput `t*`, radiance `l*`. The result is added into `img[i..i+2]`. -/
+/-- Index of the first primitive with nonzero emission, or `s.count` if none. -/
+def findLight (s : Scene) : Nat := go 0
+where
+  go (k : Nat) : Nat :=
+    if h : k < s.count then
+      if s.get ⟨k, h⟩ 16 != 0 || s.get ⟨k, h⟩ 17 != 0 || s.get ⟨k, h⟩ 18 != 0 then k
+      else go (k + 1)
+    else s.count
+  termination_by s.count - k
+
+/-- Next-event estimation: sample the disk light `li` explicitly from the offset
+origin (`b1`, `b2` feed the light UV), adding `T · emit · cs·cl·pir2/d²` when the
+shadow ray is clear. `pir2 = πR²` is the reciprocal of the uniform-point pdf. -/
+@[inline] def nee (s : Scene) (li : Fin s.count) (pir2 : Float)
+    (ox oy oz nx ny nz tr tg tb lr lg lb : Float) (b1 b2 : UInt32) : Float × Float × Float :=
+  let rad := s.get li 2
+  let rr := rad * Float.sqrt (toUnit b1)
+  let ph := twoPi * toUnit b2
+  -- basis around the light normal (same axis-trick construction as the BSDF basis)
+  let lnx := s.get li 8
+  let lny := s.get li 9
+  let lnz := s.get li 10
+  let ax := if Float.abs lnx > tenth then 0 else 1
+  let ay := if Float.abs lnx > tenth then 1 else 0
+  let ux := ay * lnz
+  let uy := -ax * lnz
+  let uz := ax * lny - ay * lnx
+  let ul := 1 / Float.sqrt (ux * ux + uy * uy + uz * uz)
+  let ux := ux * ul
+  let uy := uy * ul
+  let uz := uz * ul
+  let vx := lny * uz - lnz * uy
+  let vy := lnz * ux - lnx * uz
+  let vz := lnx * uy - lny * ux
+  let cp := Float.cos ph * rr
+  let sp := Float.sin ph * rr
+  let qx := s.get li 4 + cp * ux + sp * vx
+  let qy := s.get li 5 + cp * uy + sp * vy
+  let qz := s.get li 6 + cp * uz + sp * vz
+  let wx := qx - ox
+  let wy := qy - oy
+  let wz := qz - oz
+  let d2 := wx * wx + wy * wy + wz * wz
+  let dist := Float.sqrt d2
+  let cs := (nx * wx + ny * wy + nz * wz) / dist
+  let cl := -(lnx * wx + lny * wy + lnz * wz) / dist
+  if cs > 0 && cl > 0 then
+    -- shadow ray; occluded iff a hit lands strictly before the light
+    let sk := closest s ox oy oz (wx / dist) (wy / dist) (wz / dist)
+    let vis :=
+      if hh : sk < s.count then
+        let st := isect s ⟨sk, hh⟩ ox oy oz (wx / dist) (wy / dist) (wz / dist)
+        st == 0 || st >= dist - offset
+      else true
+    if vis then
+      -- Throughput carries albedo, not albedo/π (the cosine-weighted BSDF pdf
+      -- absorbs the BRDF's 1/π); with the uniform-point pdf 1/πR² the weight
+      -- is cs·cl·R²/d² = cs·cl·pir2/(π·d²).
+      let g := cs * cl / d2 * pir2 / pi
+      (lr + tr * s.get li 16 * g, lg + tg * s.get li 17 * g, lb + tb * s.get li 18 * g)
+    else (lr, lg, lb)
+  else (lr, lg, lb)
+
+/-- One path. Throughput `t*`, radiance `l*`. The result is added into `img[i..i+2]`.
+`light`/`pir2` drive next-event estimation (`s.count` disables it); `spec` is true
+when BSDF light-hits still count (camera ray or post-mirror), so direct light is
+never double-counted. -/
 def radiance (s : Scene) (img : FloatArray) (i : Nat) (rng : UInt32) (depth : Nat)
+    (light : Nat) (pir2 : Float) (spec : Bool)
     (ox oy oz dx dy dz tr tg tb lr lg lb : Float) : FloatArray :=
   match depth with
   | 0 => finish img i lr lg lb
@@ -98,9 +166,9 @@ def radiance (s : Scene) (img : FloatArray) (i : Nat) (rng : UInt32) (depth : Na
       let nx := if flip then -nx else nx
       let ny := if flip then -ny else ny
       let nz := if flip then -nz else nz
-      let lr := lr + tr * s.get k 16
-      let lg := lg + tg * s.get k 17
-      let lb := lb + tb * s.get k 18
+      let lr := lr + (if spec || s.get k 1 == 1 then tr * s.get k 16 else 0)
+      let lg := lg + (if spec || s.get k 1 == 1 then tg * s.get k 17 else 0)
+      let lb := lb + (if spec || s.get k 1 == 1 then tb * s.get k 18 else 0)
       let tr := tr * s.get k 12
       let tg := tg * s.get k 13
       let tb := tb * s.get k 14
@@ -110,12 +178,20 @@ def radiance (s : Scene) (img : FloatArray) (i : Nat) (rng : UInt32) (depth : Na
       let oz := pz + nz * offset
       if s.get k 1 == 1 then
         let dn := 2 * (dx * nx + dy * ny + dz * nz)
-        radiance s img i rng depth ox oy oz (dx - dn * nx) (dy - dn * ny) (dz - dn * nz)
+        radiance s img i rng depth light pir2 true ox oy oz (dx - dn * nx) (dy - dn * ny) (dz - dn * nz)
           tr tg tb lr lg lb
       else
         -- cosine-weighted hemisphere around n
         let r1 := pcg rng
         let r2 := pcg r1
+        let b1 := pcg r2
+        let b2 := pcg b1
+        -- explicit light sample; lockstep RNG in every backend (see NEE_DESIGN.md)
+        let (lr, lg, lb) :=
+          if h : light < s.count then
+            if s.get k 16 != 0 || s.get k 17 != 0 || s.get k 18 != 0 then (lr, lg, lb)
+            else nee s ⟨light, h⟩ pir2 ox oy oz nx ny nz tr tg tb lr lg lb b1 b2
+          else (lr, lg, lb)
         let phi := twoPi * toUnit r1
         let u2 := toUnit r2
         let sq := Float.sqrt u2
@@ -135,7 +211,7 @@ def radiance (s : Scene) (img : FloatArray) (i : Nat) (rng : UInt32) (depth : Na
         let a := Float.cos phi * sq
         let b := Float.sin phi * sq
         let c := Float.sqrt (1 - u2)
-        radiance s img i r2 depth ox oy oz
+        radiance s img i b2 depth light pir2 false ox oy oz
           (a * ux + b * vx + c * nx) (a * uy + b * vy + c * ny) (a * uz + b * vz + c * nz)
           tr tg tb lr lg lb
     else finish img i lr lg lb
@@ -168,6 +244,9 @@ def renderBand (s : Scene) (cam : FloatArray) (w h y0 y1 seed spp : Nat)
   -- below advance incrementally instead, so each sample is pure UInt32/Float
   -- work plus Nat adds/compares on machine-word-sized values.
   let seed32 : UInt32 := seed.toUInt32
+  -- NEE setup, once per band: light index + πR² (reciprocal point-pdf)
+  let light := findLight s
+  let pir2 := if h : light < s.count then pi * s.get ⟨light, h⟩ 2 * s.get ⟨light, h⟩ 2 else 0
   let wf : Float := w.toFloat
   let hf : Float := h.toFloat
   -- `j` counts samples; `k` the sample within the pixel; `x`/`y` the pixel;
@@ -184,7 +263,7 @@ def renderBand (s : Scene) (cam : FloatArray) (w h y0 y1 seed spp : Nat)
       let dy := fy + sx * ry + sy * uy
       let dz := fz + sx * rz + sy * uz
       let il := 1 / Float.sqrt (dx * dx + dy * dy + dz * dz)
-      let img := radiance s img i r2 maxDepth cpx cpy cpz (dx * il) (dy * il) (dz * il)
+      let img := radiance s img i r2 maxDepth light pir2 true cpx cpy cpz (dx * il) (dy * il) (dz * il)
         1 1 1 0 0 0
       let k := k + 1
       if k < spp then loop (j + 1) k x y ywx i img

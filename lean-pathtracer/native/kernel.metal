@@ -4,7 +4,7 @@ using namespace metal;
 
 struct Prim { float4 a; float4 c; float4 n; float4 col; float4 emit; }; // a = kind, mat, radius, planeD
 struct Cam  { float4 pos; float4 fwd; float4 right; float4 up; };    // pos.w unused; fwd.w = tanHalf... see host
-struct Uni  { uint w, h, seed, accum, spp, count, maxDepth, pad; float tanHalf, aspect, p0, p1; };
+struct Uni  { uint w, h, seed, accum, spp, count, maxDepth, light; float tanHalf, aspect, p0, p1; };
 
 static inline uint pcg(uint s) {
   uint st = s * 747796405u + 2891336453u;
@@ -51,7 +51,9 @@ kernel void trace(constant Prim* scene [[buffer(0)]],
     float sy = (1.0f - (float(gid.y) + toUnit(r2)) / float(u.h) * 2.0f) * u.tanHalf;
     float3 o = cam.pos.xyz;
     float3 d = normalize(cam.fwd.xyz + sx * cam.right.xyz + sy * cam.up.xyz);
-    float3 T = 1.0f, L = 0.0f;
+    float3 T = 1.0f, L = 0.0f; bool spec = true;
+    float pir2 = u.p0;
+    int light = (int)u.light;
     for (uint depth = 0; depth < u.maxDepth; ++depth) {
       float best = 1e30f; int bk = -1;
       for (uint k = 0; k < u.count; ++k) {
@@ -63,14 +65,42 @@ kernel void trace(constant Prim* scene [[buffer(0)]],
       float3 hp = o + best * d;
       float3 n = p.a.x == 0.0f ? (hp - p.c.xyz) / p.a.z : p.n.xyz;
       if (dot(n, d) > 0.0f) n = -n;
-      L += T * p.emit.xyz;
+      if (spec || p.a.y == 1.0f) L += T * p.emit.xyz;
       T *= p.col.xyz;
       if (T.x + T.y + T.z == 0.0f) break;
       o = hp + n * 1e-2f;
       if (p.a.y == 1.0f) {
         d = d - 2.0f * dot(d, n) * n;
       } else {
-        uint a1 = pcg(rng), a2 = pcg(a1); rng = a2;
+        uint a1 = pcg(rng), a2 = pcg(a1);
+        uint b1 = pcg(a2), b2 = pcg(b1); rng = b2;
+        spec = false;
+        if (light >= 0 && light < (int)u.count &&
+            p.emit.x == 0.0f && p.emit.y == 0.0f && p.emit.z == 0.0f) {
+          constant Prim& q = scene[light];
+          float rr = q.a.z * sqrt(toUnit(b1));
+          float ph = 6.2831853f * toUnit(b2);
+          float3 axv = fabs(q.n.x) > 0.1f ? float3(0, 1, 0) : float3(1, 0, 0);
+          float3 lu = normalize(cross(axv, q.n.xyz));
+          float3 lv = cross(q.n.xyz, lu);
+          float3 lp = q.c.xyz + cos(ph) * rr * lu + sin(ph) * rr * lv;
+          float3 w = lp - o;
+          float d2 = dot(w, w), dist = sqrt(d2);
+          float cs = dot(n, w) / dist;
+          float cn = dot(q.n.xyz, w) / dist;
+          if (cs > 0.0f && cn < 0.0f) {
+            float3 wd = w / dist;
+            float sbest = 0.0f; bool shit = false;
+            for (uint k = 0; k < u.count; ++k) {
+              float t = isect(scene[k], o, wd);
+              if (t > 0.0f && (!shit || t < sbest)) { sbest = t; shit = true; }
+            }
+            if (!shit || sbest >= dist - 1e-3f) {
+              // /pi: throughput holds albedo, the diffuse BRDF's 1/pi survives the pdf reciprocal
+              L += T * q.emit.xyz * (cs * (-cn) / d2 * pir2 / 3.14159265f);
+            }
+          }
+        }
         float phi = 6.2831853f * toUnit(a1), u2 = toUnit(a2), sq = sqrt(u2);
         float3 a = fabs(n.x) > 0.1f ? float3(0, 1, 0) : float3(1, 0, 0);
         float3 uu = normalize(cross(a, n));
