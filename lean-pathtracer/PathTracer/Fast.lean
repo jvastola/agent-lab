@@ -1,4 +1,5 @@
 import PathTracer.Scene
+import PathTracer.Transport
 
 /-!
 # Fast pure-Lean CPU kernel
@@ -178,7 +179,7 @@ def radiance (s : Scene) (img : FloatArray) (i : Nat) (rng : UInt32) (depth : Na
       let oz := pz + nz * offset
       if s.get k 1 == 1 then
         let dn := 2 * (dx * nx + dy * ny + dz * nz)
-        radiance s img i rng depth light pir2 true ox oy oz (dx - dn * nx) (dy - dn * ny) (dz - dn * nz)
+        radiance s img i rng depth light pir2 (Transport.countNextHit .mirror) ox oy oz (dx - dn * nx) (dy - dn * ny) (dz - dn * nz)
           tr tg tb lr lg lb
       else
         -- cosine-weighted hemisphere around n
@@ -211,7 +212,7 @@ def radiance (s : Scene) (img : FloatArray) (i : Nat) (rng : UInt32) (depth : Na
         let a := Float.cos phi * sq
         let b := Float.sin phi * sq
         let c := Float.sqrt (1 - u2)
-        radiance s img i b2 depth light pir2 false ox oy oz
+        radiance s img i b2 depth light pir2 (Transport.countNextHit .diffuse) ox oy oz
           (a * ux + b * vx + c * nx) (a * uy + b * vy + c * ny) (a * uz + b * vz + c * nz)
           tr tg tb lr lg lb
     else finish img i lr lg lb
@@ -263,7 +264,7 @@ def renderBand (s : Scene) (cam : FloatArray) (w h y0 y1 seed spp : Nat)
       let dy := fy + sx * ry + sy * uy
       let dz := fz + sx * rz + sy * uz
       let il := 1 / Float.sqrt (dx * dx + dy * dy + dz * dz)
-      let img := radiance s img i r2 maxDepth light pir2 true cpx cpy cpz (dx * il) (dy * il) (dz * il)
+      let img := radiance s img i r2 maxDepth light pir2 (Transport.countNextHit .camera) cpx cpy cpz (dx * il) (dy * il) (dz * il)
         1 1 1 0 0 0
       let k := k + 1
       if k < spp then loop (j + 1) k x y ywx i img

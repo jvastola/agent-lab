@@ -57,17 +57,22 @@ so streams never desync between backends.
 - C `c_pixel`: `g_light`/`g_pir2` globals set in `load_scene`; `int spec` local.
 - Metal `trace`: `Uni.pad` renamed → `light` (no layout change); `Uni.p0`
   carries `pir2` (set in shared `load_cam`). Host render literals set the 8th
-  uint to `g_light`. Kernel mirrors the C logic. **Headless builds cannot compile
-  the kernel (runtime JIT) — review by symmetry, verify on GPU hardware (H4).**
+  uint to `g_light`. Kernel mirrors the C logic. Verified on the M1 GPU: the kernel compiles at runtime and passes `check` (H4).
 
 ## Acceptance
 
 - `lake build` green; `bench … 320 180 1 S c/lean` screenshots render.
-- Statistical Lean-vs-C agreement (means within ~2%, MSE(new64, old256) at the
-  old estimator's noise floor). Per-pixel ±1 LSB is unachievable: float32/64
-  silhouette-edge flips are systematic per seed (pre-existing: old64 already
-  1.08% pixels >1 LSB; the NEE shadow ray adds flip sites, now ~14% >5 LSB
-  at 64 spp). Offset unification (C 1e-2 vs Lean 1e-3 bounce epsilon) is open.
+- **`pathtracer check` passes**: every pair of backends agrees on 16x16
+  tile means within 1.5 levels at 256 spp, on two cameras (SPEC H4/H9).
+  Correction (2026-11-29): the ~14% ">5 LSB" Lean-vs-C disagreement was
+  attributed to float32/64 flips, but most of it was a bug. C and Metal never
+  reset `spec` after a mirror bounce, so diffuse -> mirror -> light was counted
+  zero times. After the fix, Lean-vs-C MSE is 0.12 and the worst tile is 0.08
+  levels. Relaxing the criterion to "means within ~2%" is what let the bug
+  through. Tile means are the right granularity: they average away noise but
+  keep bias.
+- The counting rule is now proven: `PathTracer/Transport.lean`
+  (`exactly_once`, with the bug as the checked counterexample `buggy_drops_light`).
 - H8: `MSE(4spp-NEE, 64spp-ref) < MSE(4spp-old, 64spp-ref)` with clear margin;
   `MSE(64spp-new, 64spp-old) ≈ 0` (no energy lost — mirror reflection intact).
 

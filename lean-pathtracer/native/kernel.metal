@@ -71,6 +71,7 @@ kernel void trace(constant Prim* scene [[buffer(0)]],
       o = hp + n * 1e-2f;
       if (p.a.y == 1.0f) {
         d = d - 2.0f * dot(d, n) * n;
+        spec = true;  // NEE can't sample light through a mirror, so the next BSDF hit must count
       } else {
         uint a1 = pcg(rng), a2 = pcg(a1);
         uint b1 = pcg(a2), b2 = pcg(b1); rng = b2;

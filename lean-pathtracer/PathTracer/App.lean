@@ -220,3 +220,61 @@ def bench (w h : Nat) (secs : Float) (screens : Nat) (only : Option String := no
     IO.println s!"wrote {(if hasMetal then "shot_metal.ppm " else "")}shot_c.ppm shot_lean.ppm ({screens} spp)"
 
 end PathTracer.App
+
+namespace PathTracer.App
+open PathTracer FFI
+
+/-! ## Conformance check (SPEC §18 H4/H9): the backends must agree on converged images
+
+Per-pixel equality is too strict, because float32 (C, Metal) and float64 (Lean) paths
+diverge at silhouettes. A *bias* shows up as a shifted average over a region, so we
+compare 16×16 tile means: noise averages out there, missing transport does not. -/
+
+/-- `(mse, max |tile-mean difference|)` between two RGBA images, in 8-bit levels. -/
+def compareRGBA (w h : Nat) (a b : ByteArray) : Float × Float := Id.run do
+  let mut se : Float := 0
+  for i in [0:w*h] do
+    for c in [0:3] do
+      let d := (a[4*i+c]!).toNat.toFloat - (b[4*i+c]!).toNat.toFloat
+      se := se + d * d
+  let mut worst : Float := 0
+  for ty in [0:h/16] do
+    for tx in [0:w/16] do
+      let mut sa : Float := 0
+      let mut sb : Float := 0
+      for y in [ty*16:ty*16+16] do
+        for x in [tx*16:tx*16+16] do
+          for c in [0:3] do
+            sa := sa + (a[4*(y*w+x)+c]!).toNat.toFloat
+            sb := sb + (b[4*(y*w+x)+c]!).toNat.toFloat
+      let d := Float.abs (sa - sb) / 768
+      if d > worst then worst := d
+  return (se / (w * h * 3).toFloat, worst)
+
+/-- Cameras: the default view, plus one aimed at the floor around the mirror ball, where
+diffuse → mirror → light transport (the H9 counterexample) concentrates. -/
+def checkCameras : List (String × Camera) :=
+  [("default", {}), ("mirror-floor", { px := 45, py := 62, pz := 125, yaw := -0.25, pitch := -0.75 })]
+
+/-- Fails with exit code 1 when any tile-mean difference exceeds `tol` levels. -/
+def check (w h spp : Nat) (tol : Float) : IO UInt32 := do
+  let s := cornell
+  metalInit (← kernelSrc) s.data w.toUInt32 h.toUInt32
+  cInit s.data w.toUInt32 h.toUInt32
+  let mut ok := true
+  for (name, cam) in checkCameras do
+    let camBuf := cam.toBuffer (w.toFloat / h.toFloat)
+    metalRender camBuf 0 7 spp.toUInt32 maxDepth
+    let m ← readRGBA 1
+    cRender camBuf 0 7 spp.toUInt32 maxDepth
+    let c ← readRGBA 2
+    let (_, l) := (LeanCpu.new w h).frame s camBuf w h 0 7 spp
+    for (pair, a, b) in [("metal-c", m, c), ("c-lean", c, l), ("metal-lean", m, l)] do
+      let (mse, tile) := compareRGBA w h a b
+      let pass := tile ≤ tol
+      ok := ok && pass
+      IO.println s!"{if pass then "PASS" else "FAIL"}  {name}  {pair}: mse {(mse*100).round/100}, max tile-mean diff {(tile*100).round/100} (tol {tol})"
+  IO.println (if ok then "all backends agree" else "BACKENDS DISAGREE")
+  return if ok then 0 else 1
+
+end PathTracer.App

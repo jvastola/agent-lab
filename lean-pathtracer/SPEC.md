@@ -119,6 +119,11 @@ Normal form (target): hot path = straight-line Float ops + tail calls + in-place
   interreflection. Refinement steps actually taken: depth-5, mirror branch,
   cosine-weighted bounce — each the minimal addition removing one spurious class.
 - Open loop: no automated counterexample pipeline; refinement is manual.
+- **Worked loop (2026-11-29).** Abstraction: the light-counting flag as a 3-state
+  transition system (`Transport.lean`). Concrete counterexample: C and Metal kept
+  the flag false after diffuse→mirror (spurious in the model, real in the images:
+  caustic light counted 0 times). Minimal refinement: one assignment per kernel.
+  The counterexample is now a checked theorem (`buggy_drops_light`).
 
 ## 10. Weakest assumptions
 
@@ -138,6 +143,10 @@ Normal form (target): hot path = straight-line Float ops + tail calls + in-place
   `[b·H/nb, (b+1)·H/nb)` — holds by disjoint indexing (no shared mutable state
   between tasks). Violation shape would be nondeterministicimages across runs.
 - **Leakage:** `poll` input snapshot is fixed-size; no secret state. Trivial.
+- **Cross-backend agreement** (3-way self-composition across implementations):
+  executable as `pathtracer check`. Per-pixel equality is the wrong
+  hyperproperty: float32/64 paths diverge at silhouettes. Tile-mean equality is
+  the weakest property that still separates bias from noise (H9: 80x margin).
 
 ## 12. Termination (ranking functions; divergence characterized)
 
@@ -205,11 +214,14 @@ Normal form (target): hot path = straight-line Float ops + tail calls + in-place
 | H1 | Eliminating per-sample `Nat` div/mod speeds Lean ≥1.3x on M1 | `bench 320 180 2 0 lean` before/after | CONFIRMED (~1.6x: 0.5→0.8 Msamples/s) |
 | H2 | Loop restructuring preserves behavior exactly | `bench 320 180 1 16 lean` both versions; `cmp shot_lean.ppm` | CONFIRMED (byte-identical) |
 | H3 | Lean within 2x of C after uniqueness fixes | `bench 640 360 4 0 lean` vs `… c` | OPEN (now ~4x: 1.5 vs 5.7) |
-| H4 | All three backends agree on converged image | `bench … 256`, compare shot_*.ppm | OPEN (needs GPU; headless here) |
+| H4 | All three backends agree on converged image | `pathtracer check` (256 spp, 2 cameras, 16×16 tile means, tol 1.5) | CONFIRMED on M1 GPU: worst tile 0.08 levels; metal-c MSE 0.00, c-lean 0.12 |
 | H5 | `bench` usable without Metal device | `bench 320 180 2 0 lean` headless | CONFIRMED (skips Metal w/ note) |
 | H6 | Fewer bands (≃ core count) beat 64 | `bench 640 360 3 0 lean NB`, NB ∈ {4,8,16,32,64,128} | WEAK CONFIRM: 8/16/32/128 ≈ 3.0–3.5, 64 ≈ 2.4–2.7 pre-fix; high thermal variance. Default bands 64 → 16 |
 | H7 | `foldl ++` concat costs a frame pass | copySlice into one preallocated buffer; `cmp` screenshots | CONFIRMED identical output; 64-band case 2.4 → 3.4 Msamples/s (same-day, confounded by cooling — treat as small-positive/no-harm) |
 | H8 | NEE cuts variance ≥10x at fixed spp, unbiased | `bench 320 180 1 4/64 c`; MSE(4spp, 64spp-ref) old vs new; means vs old-256spp and verified `render` | CONFIRMED: MSE 14540 → 292 (~50x); means 143.2 (new64) vs 142.0 (old256); first cut π× too bright (219), caught by verified-renderer cross-check, fixed in all 3 backends |
+
+| H9 | Tile-mean `check` detects missing transport, not just noise | Mutation: delete the post-mirror `spec = 1` in C, rerun `check` | CONFIRMED: worst tile 6.7 vs 0.08 baseline (~80x separation); exactly the C pairs fail, exit 1 |
+| H10 | Lean kernel's counting flag is the proven one | `Fast.radiance` calls `Transport.countNextHit` at all 3 sites; `lake build` | CONFIRMED (static) |
 
 Reference-baseline noise noted: the `original` single-threaded timing varies
 run to run on this Air (0.2–0.8 Msamples/s); absolute Msamples/s is the stable
@@ -243,7 +255,8 @@ comparator, not the ratio.
 | Accumulator rewrite | `@[csimp]` theorem | — |
 | Uniqueness for `set!` | — (no linear types) | code shape + `memmove` profiling |
 | FFI contracts (shapes, sizes) | — | manual (`load_scene`, buffer sizes) |
-| Cross-backend equality | — | screenshot `cmp` (H2/H4) |
+| NEE exactly-once counting | `Transport.exactly_once` (+ counterexample), used by `Fast` | C/Metal mirror it by hand → `check` |
+| Cross-backend equality | — | `pathtracer check` (H4/H9), exit code gates CI |
 | Estimator unbiasedness | — | out of scope (§02) |
 
 ## 22. Prior work (before claiming novelty)
@@ -281,7 +294,21 @@ comparator, not the ratio.
 
 ## Gaps (consolidated)
 
-1. No formal Lean↔C/Metal refinement (tests H2/H4 only). 2. Uniqueness unchecked
+1. No formal Lean↔C/Metal refinement. Now narrowed: the counting rule is proven
+   and the Lean kernel uses it; C/Metal conformance is an executable test
+   (`check`), not a proof. 2. Uniqueness unchecked
    (§10). 3. Russian roulette absent (§06). 4. Metal presentation path copies
    through SDL (§20). 5. SDK link path still has a static fallback. 6. Reference
    baseline timing noisy (use absolute Msamples/s).
+
+## Update (2026-11-29: counting contract + conformance check)
+
+- Bug found by review: C and Metal never reset `spec` after a mirror bounce, so
+  diffuse→mirror→light transport was dropped (biased; Lean was correct). It was
+  masked by the relaxed "means within ~2%" criterion. Fixed in both kernels.
+- `Transport.lean`: 3-state model of the flag; `exactly_once` proven by `decide`;
+  the buggy transition is kept as a checked counterexample.
+- `pathtracer check`: H4 confirmed on GPU, H9 mutation-tested.
+- Assumption made explicit (§10 family): emitters have zero albedo (`col = 0`), so
+  paths terminate at lights; an emissive diffuse surface with albedo > 0 would
+  need NEE-from-emitter handling, which the model does not cover.

@@ -225,6 +225,7 @@ static void c_pixel(const Cam* cam, const Uni* u, uint32_t x, uint32_t y) {
       if (p->a[1] == 1.0f) {
         float dn = 2 * (d[0] * n[0] + d[1] * n[1] + d[2] * n[2]);
         for (int i = 0; i < 3; ++i) d[i] -= dn * n[i];
+        spec = 1;  // NEE can't sample light through a mirror, so the next BSDF hit must count
       } else {
         uint32_t a1 = pcg(rng), a2 = pcg(a1);
         uint32_t b1 = pcg(a2), b2 = pcg(b1); rng = b2;
