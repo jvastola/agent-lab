@@ -168,6 +168,20 @@ def sceneNamed (name : String) (t : Float := 0) : Scene :=
   else if name.startsWith "lights" then manyLights ((name.drop 6).toNat?.getD 32) t
   else showcase t
 
+/-- Scene delta for dependency tracking: the old and new bounds (`cx cy cz r`) of every
+sphere whose center or radius changed between `prev` and `cur` (same primitive order). -/
+def movingBounds (prev cur : Scene) : FloatArray := Id.run do
+  let mut out := FloatArray.empty
+  for k in [0:min prev.count cur.count] do
+    let pk := prev.data[k * stride]!
+    if pk == 0 then
+      let changed := [2, 4, 5, 6].any fun j => prev.data[k * stride + j]! != cur.data[k * stride + j]!
+      if changed then
+        for sc in [prev, cur] do
+          out := out.push sc.data[k * stride + 4]! |>.push sc.data[k * stride + 5]!
+            |>.push sc.data[k * stride + 6]! |>.push sc.data[k * stride + 2]!
+  return out
+
 /-! ## Camera -/
 
 structure Camera where

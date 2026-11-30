@@ -174,3 +174,34 @@ form above works.
 - kmill/lean4-raytracer: https://github.com/kmill/lean4-raytracer · TOTBWF/lean4-raytrace · alok/TetraGray (Reservoir)
 - INedelcu/VulkanRayTracingShaders: https://github.com/INedelcu/VulkanRayTracingShaders
 - Lean 4 merged PRs (#15131, #15636, #15823, #16215, #16219): https://github.com/leanprover/lean4/pulls
+
+## 7. Architecture: fewer rays per image (2026-11-29)
+
+Question: instead of independent paths per pixel, can one ray's work populate a region?
+Today each pixel traces its own full path every frame: ~230k paths/frame at 640×360, each
+5 bounces deep, and every result is used by exactly one pixel for one frame. Every alternative
+below decouples *where light is computed* from *where it is displayed*.
+
+| ID | Architecture | How one ray serves many pixels | Fits this scene because | Risk |
+|---|---|---|---|---|
+| H42 | **ReSTIR spatial + temporal reuse** (direct light) | Each pixel's chosen light sample is resampled against ~5–20 neighbors' and last frame's reservoirs, so 1 shadow ray reflects hundreds of candidates | We already have RIS (H35, 1.5–2.7x); reuse is the multiplier ReSTIR is known for | Needs G-buffer similarity tests and correct (or knowingly biased) MIS weights |
+| H41 | **World-space hash-grid radiance cache** (indirect) | Paths stop after 1 bounce and read a cell shared by every pixel that lands nearby; cells are refreshed by the paths themselves | Indirect light is smooth; the dependency tracking just built (H38c) says exactly which cells a moving object invalidates | Cell-size blur; light leaking through thin walls |
+| H40 | **Irradiance probes** (DDGI-style grid) | ~500 probes × 64 rays ≈ 32k rays/frame light *all* pixels' indirect light by interpolation | Box room, smooth indirect light, objects move but walls don't | Low-frequency only; needs visibility per probe |
+| H43 | **Denoiser** (edge-aware à-trous / SVGF, or Apple's MPSSVGF) | A 1–4 spp image is filtered across neighbors guided by normals, depth, object ID | Cheapest large perceptual win; M1 has MPS SVGF | Blur; caustics and mirror detail suffer |
+| H44 | **Neural radiance cache** (tiny MLP trained online) | Network generalizes radiance across space and direction from sparse paths | Best quality per ray in the literature (Müller 2021) | Biggest build; Apple GPU training throughput unknown; do only if H41 falls short |
+| H45 | **Adaptive sampling** | Rays go where variance or change is high (generalizes the 4x "boost" behind movers) | Most of the image converges early; noise concentrates at penumbrae and the mirror | Needs a per-pixel variance estimate |
+| H46 | **Reprojection with object motion** | Pixels on a moving object fetch their history from where that surface was last frame | Fixes the remaining noise *on* the moving ball (H38c trade-off) | Needs per-object motion vectors; disocclusions still restart |
+
+Predictions to test (equal time, `noise`/`temporal`/`restir` harnesses): H42 cuts direct-light rmse
+a further 2–4x; H41 cuts indirect rmse ≥ 3x with < 1 level converged bias away from walls' edges;
+H43 cuts rmse 3–5x at 1–4 spp with visible blur only at the mirror; H46 removes most noise on the ball.
+
+Proposed order: **H42 → H41 → H43 → H46**, with H44 only if H41's quality is not enough.
+
+### Measured this round: dependency-tracked invalidation (H38c)
+
+Scene deltas (Lean diffs consecutive frames: `movingBounds`) → per-pixel invalidation in the
+kernel when the visible point is near a mover or a mover's old/new position blocks a light cone →
+history restart + 4x samples for those pixels only. `temporal` part 2, worst tile vs converged:
+no reset 50.7 → ID reset 12.4 → **ID reset + dependency tracking 8.9** levels. Trade-off: the moving
+ball's own pixels restart every frame (correct but noisy); H46 is the fix.

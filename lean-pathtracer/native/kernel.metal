@@ -8,7 +8,7 @@ struct Cam  { float4 pos; float4 fwd; float4 right; float4 up; };    // pos.w un
 // ris = RIS candidates for primary-hit direct light (0 = plain uniform NEE; ReSTIR, H35),
 // spatial = neighbor reservoirs reused (H37), flags bit 0 = per-pixel object-ID history reset.
 struct Uni  { uint w, h, seed, accum, spp, count, maxDepth, light; float tanHalf, aspect, p0, p1;
-              uint ris, spatial, flags, pad; };
+              uint ris, spatial, flags, nmov; };   // nmov = moving-sphere bounds in buffer 6
 
 static inline uint pcg(uint s) {
   uint st = s * 747796405u + 2891336453u;
@@ -67,13 +67,14 @@ kernel void trace(constant Prim* scene [[buffer(0)]],
                   device float4* accum [[buffer(3)]],
                   device uint* out [[buffer(4)]],
                   device uint* ids [[buffer(5)]],
+                  constant float4* movers [[buffer(6)]],
                   uint2 gid [[thread_position_in_grid]]) {
   if (gid.x >= u.w || gid.y >= u.h) return;
   uint pix = gid.y * u.w + gid.x;
   // History mode (animation): each pixel remembers which object its center ray sees. If that
   // changes (an object moved into or out of the pixel) only this pixel's history restarts, so
   // moving silhouettes leave no trail while the static rest keeps accumulating.
-  bool resetPix = false;
+  bool resetPix = false, boost = false;
   if (u.p0 > 0.0f && (u.flags & 1u)) {
     float cx = ((float(gid.x) + 0.5f) / float(u.w) * 2.0f - 1.0f) * u.aspect * u.tanHalf;
     float cy = (1.0f - (float(gid.y) + 0.5f) / float(u.h) * 2.0f) * u.tanHalf;
@@ -85,9 +86,32 @@ kernel void trace(constant Prim* scene [[buffer(0)]],
     }
     resetPix = ids[pix] != cid;
     ids[pix] = cid;
+    // Dependency tracking (input deltas → output deltas): `movers` holds the old and new
+    // bounds of every sphere that moved since last frame. This pixel's lighting can only
+    // have changed if its visible point is near a mover (contact shadow, bounce light) or a
+    // mover's old/new position blocks some light (segment to each light, widened toward the
+    // light's radius: a cone). Only those pixels restart history, and they get 4x samples.
+    if (cid > 0 && u.nmov > 0) {
+      float3 x = cam.pos.xyz + cbest * dc;
+      for (uint m = 0; m < u.nmov && !boost; ++m) {
+        float4 b = movers[m];
+        float3 dv = x - b.xyz;
+        if (dot(dv, dv) < 9.0f * b.w * b.w) { boost = true; break; }
+        for (uint li = 0; li < u.light; ++li) {
+          constant Prim& q = scene[li];
+          float3 seg = q.c.xyz - x;
+          float tt = clamp(dot(b.xyz - x, seg) / dot(seg, seg), 0.0f, 1.0f);
+          float3 cp = x + tt * seg - b.xyz;
+          float rr = b.w + q.a.z * tt + 0.5f;
+          if (dot(cp, cp) < rr * rr) { boost = true; break; }
+        }
+      }
+      if (boost) resetPix = true;
+    }
   }
+  uint spp = boost ? u.spp * 4u : u.spp;
   float3 sum = 0.0f;
-  for (uint s = 0; s < u.spp; ++s) {
+  for (uint s = 0; s < spp; ++s) {
     uint rng = pcg(pix ^ pcg(u.seed + s * 7919u));
     uint r1 = pcg(rng), r2 = pcg(r1); rng = r2;
     float sx = ((float(gid.x) + toUnit(r1)) / float(u.w) * 2.0f - 1.0f) * u.aspect * u.tanHalf;
@@ -192,7 +216,7 @@ kernel void trace(constant Prim* scene [[buffer(0)]],
   // a rolling window instead of a full reset when objects move. 0 = unlimited (exact average).
   float4 old = (u.accum == 0 || resetPix) ? float4(0) : accum[pix];
   if (u.p0 > 0.0f && old.w > u.p0) old *= u.p0 / old.w;
-  float4 acc = old + float4(sum, float(u.spp));
+  float4 acc = old + float4(sum, float(spp));
   accum[pix] = acc;
   float3 c = sqrt(clamp(acc.xyz / acc.w, 0.0f, 1.0f)) * 255.0f + 0.5f;
   out[pix] = uint(c.x) | (uint(c.y) << 8) | (uint(c.z) << 16) | 0xFF000000u;

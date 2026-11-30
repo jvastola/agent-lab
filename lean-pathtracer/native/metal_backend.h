@@ -28,5 +28,9 @@ void mb_set_history(float samples);
 // reservoirs reused, flags bit 0 = per-pixel object-ID history reset (default on).
 void mb_set_options(uint32_t ris, uint32_t spatial, uint32_t flags);
 
+// Moving-sphere bounds since last frame: n float4 (cx, cy, cz, r), old and new positions.
+// Pixels whose lighting may depend on them restart history and get 4x samples (history mode).
+void mb_set_movers(const float *bounds, uint32_t n);
+
 // Last frame as w*h RGBA8 (CPU-visible shared memory; no copy).
 const void *mb_output(void);

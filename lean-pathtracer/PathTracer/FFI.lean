@@ -27,6 +27,9 @@ per-pixel object-ID history reset). -/
 /-- Replace the Metal scene (animation), keeping accumulation buffers. -/
 @[extern "pt_metal_set_scene"] opaque metalSetScene (scene : @& FloatArray) : IO Unit
 
+/-- Moving-sphere bounds (old and new `cx cy cz r`, 4 floats each) for dependency tracking. -/
+@[extern "pt_metal_set_movers"] opaque metalSetMovers (bounds : @& FloatArray) : IO Unit
+
 @[extern "pt_c_init"] opaque cInit (scene : @& FloatArray) (w h : UInt32) : IO Unit
 @[extern "pt_c_render"] opaque cRender (cam : @& FloatArray) (accum seed spp depth : UInt32) : IO Unit
 @[extern "pt_present_c"] opaque presentC : IO Unit

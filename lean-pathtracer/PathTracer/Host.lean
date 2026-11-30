@@ -130,6 +130,14 @@ def setOptions (s : Session) (ris spatial flags : UInt32) : IO Unit := do
   writeAll s.stdin msg
   s.stdin.flush
 
+/-- Moving-sphere bounds for dependency tracking (no reply). -/
+def setMovers (s : Session) (bounds : FloatArray) : IO Unit := do
+  let mut msg := pushU32 (ByteArray.empty.push 'V'.toNat.toUInt8) (bounds.size / 4).toUInt32
+  for x in bounds do
+    msg := pushF32 msg x
+  writeAll s.stdin msg
+  s.stdin.flush
+
 /-- Retitle the window (no reply). -/
 def setTitle (s : Session) (t : String) : IO Unit := do
   let bs := t.toUTF8

@@ -132,6 +132,14 @@ int main(int argc, char **argv) {
       free(prims);
       continue;
     }
+    if (t == 'V') {   // moving-sphere bounds: u32 n + n*4 f32 (no reply)
+      uint32_t n;
+      if (read_full(&n, 4) < 4 || n > 64) break;
+      float b[256];
+      if (read_full(b, 16 * n) < 16 * n) break;
+      mb_set_movers(b, n);
+      continue;
+    }
     if (t == 'O') {   // Metal options: u32 ris, spatial, flags (no reply)
       uint32_t o[3];
       if (read_full(o, sizeof o) < sizeof o) break;

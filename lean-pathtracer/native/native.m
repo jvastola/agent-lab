@@ -107,6 +107,16 @@ lean_obj_res pt_metal_set_scene(b_lean_obj_arg scene) {
   return io_unit();
 }
 
+lean_obj_res pt_metal_set_movers(b_lean_obj_arg b) {
+  size_t n = lean_sarray_size(b);
+  double *d = lean_float_array_cptr(b);
+  float f[256];
+  if (n > 256) n = 256;
+  for (size_t i = 0; i < n; ++i) f[i] = (float)d[i];
+  mb_set_movers(f, (uint32_t)(n / 4));
+  return io_unit();
+}
+
 lean_obj_res pt_set_no_nee(uint32_t v) { g_no_nee = v ? 1 : 0; mb_set_nee(!g_no_nee); return io_unit(); }
 
 static void load_scene(b_lean_obj_arg scene) {

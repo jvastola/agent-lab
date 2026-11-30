@@ -159,12 +159,16 @@ def viewer (w h scale : Nat) (maxFrames : Nat := 0) (sceneName : String := "show
     let animating := animated && !paused   -- timed runs animate too (fixed camera)
     if animating then
       animT := animT + dt
+      let prev := s
       s := sceneNamed sceneName animT
-      if backend == .metal then Host.setScene host s.data
+      if backend == .metal then
+        Host.setScene host s.data
+        Host.setMovers host (movingBounds prev s)
       else if backend == .c then cSetScene s.data
       else
         accum := 0      -- Lean backend: no history cap, restart each frame
         samples := 0
+    if !animating && backend == .metal then Host.setMovers host FloatArray.empty
     setHistory (if animating then 32 else 0)
     if let some nb := newBackend then
       backend := nb
@@ -526,15 +530,21 @@ def temporal (w h : Nat) : IO Unit := do
   IO.println "2) animated ball, 90 frames at 60 Hz, history 32, new clamp: last frame vs converged"
   let tEnd := 0.7 + 89.0 / 60.0
   let refEnd ← metalReference (showcase tEnd) camBuf 4096
-  for (name, flags) in [("no ID reset", (0 : UInt32)), ("ID reset   ", 1)] do
+  for (name, flags, deps) in [("no ID reset         ", (0 : UInt32), false), ("ID reset            ", 1, false),
+                              ("ID reset + dep. track", 1, true)] do
     metalSetOptions 0 0 flags
     setHistory 32
+    let mut prev := showcase 0.7
     for f in [0:90] do
-      metalSetScene (showcase (0.7 + f.toFloat / 60)).data
+      let cur := showcase (0.7 + f.toFloat / 60)
+      metalSetScene cur.data
+      metalSetMovers (if deps then movingBounds prev cur else FloatArray.empty)
+      prev := cur
       metalRender camBuf f.toUInt32 (7000 + f).toUInt32 2 maxDepth 2
+    metalSetMovers FloatArray.empty
     let img ← readRGBA 1
     let (mse, tile) := compareRGBA w h img refEnd
-    let file := s!"trail_{flags}.ppm"
+    let file := s!"trail_{flags}{if deps then "d" else ""}.ppm"
     writePPM file w h img
     IO.println s!"   {name}: rmse {r2 mse.sqrt}, worst tile {r2 tile} -> {file}"
   metalSetOptions 0 0 1

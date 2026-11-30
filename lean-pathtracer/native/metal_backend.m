@@ -6,12 +6,13 @@
 typedef struct { float a[4], c[4], n[4], col[4], emit[4]; } Prim;   // 20 floats, matches Lean stride
 typedef struct { float pos[4], fwd[4], right[4], up[4]; } Cam;
 typedef struct { uint32_t w, h, seed, accum, spp, count, maxDepth, light; float tanHalf, aspect, p0, p1;
-                 uint32_t ris, spatial, flags, pad; } Uni;   // must match kernel.metal
+                 uint32_t ris, spatial, flags, nmov; } Uni;   // must match kernel.metal
 
 static id<MTLDevice> g_dev;
 static id<MTLCommandQueue> g_q;
 static id<MTLComputePipelineState> g_pso;
-static id<MTLBuffer> g_scene, g_accum, g_out, g_ids;
+static id<MTLBuffer> g_scene, g_accum, g_out, g_ids, g_movers;
+static uint32_t g_nmov = 0;
 static uint32_t g_w, g_h, g_count;
 static uint32_t g_nlights = 0;   // NEE: the scene lists its lights first
 static char g_err[512];
@@ -47,6 +48,7 @@ const char *mb_init(const char *kernel_src, const float *prims, uint32_t count, 
     g_accum = [g_dev newBufferWithLength:(size_t)w * h * 16 options:MTLResourceStorageModePrivate];
     g_out = [g_dev newBufferWithLength:(size_t)w * h * 4 options:MTLResourceStorageModeShared];
     g_ids = [g_dev newBufferWithLength:(size_t)w * h * 4 options:MTLResourceStorageModePrivate];
+    g_movers = [g_dev newBufferWithLength:16 * 64 options:MTLResourceStorageModeShared];
   }
   return NULL;
 }
@@ -59,7 +61,7 @@ void mb_render(const float cam[14], uint32_t accum, uint32_t seed, uint32_t spp,
     }
     c.pos[3] = c.fwd[3] = c.right[3] = c.up[3] = 0;
     Uni u = {g_w, g_h, seed, accum, spp, g_count, depth, (g_nee ? g_nlights : 0u), cam[12], cam[13], g_hist, clamp_max,
-             g_ris, g_spatial, g_flags, 0};
+             g_ris, g_spatial, g_flags, g_nmov};
     id<MTLCommandBuffer> cb = [g_q commandBuffer];
     id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
     [enc setComputePipelineState:g_pso];
@@ -69,6 +71,7 @@ void mb_render(const float cam[14], uint32_t accum, uint32_t seed, uint32_t spp,
     [enc setBuffer:g_accum offset:0 atIndex:3];
     [enc setBuffer:g_out offset:0 atIndex:4];
     [enc setBuffer:g_ids offset:0 atIndex:5];
+    [enc setBuffer:g_movers offset:0 atIndex:6];
     [enc dispatchThreads:MTLSizeMake(g_w, g_h, 1) threadsPerThreadgroup:MTLSizeMake(16, 16, 1)];
     [enc endEncoding];
     [cb commit];
@@ -87,6 +90,12 @@ void mb_set_scene(const float *prims, uint32_t count) {
     while (g_nlights < count && (p[g_nlights].emit[0] != 0 || p[g_nlights].emit[1] != 0 || p[g_nlights].emit[2] != 0))
       ++g_nlights;
   }
+}
+
+void mb_set_movers(const float *bounds, uint32_t n) {
+  if (n > 64) n = 64;
+  if (g_movers && n) memcpy(g_movers.contents, bounds, 16 * n);
+  g_nmov = n;
 }
 
 const void *mb_output(void) { return g_out ? g_out.contents : NULL; }
