@@ -350,3 +350,21 @@ comparator, not the ratio.
 - `check` now covers both scenes × 2 cameras × 3 backends: all PASS, worst tile 0.22.
 - **H31 (world-space cache) parked**: its premise (static scene) no longer holds with moving
   objects; revisit with a fading cache for indirect light after ReSTIR (direct light).
+
+## Update (2026-11-29, round 5: temporal fixes, many lights, RIS)
+
+| # | Hypothesis | Test | Result |
+|---|---|---|---|
+| H38 | "Settles, then deteriorates" = the clamp switching off (global count > 256) while animation caps each pixel at 32 samples | `pathtracer temporal` part 1: static showcase, history 32, 2 spp/frame, old vs new clamp schedule | **CONFIRMED**: old schedule rmse 4.84 → 5.8 exactly at frame ~128 (256 samples), specks appear and persist; new `clamp = max 2 (0.05·neff)` holds 4.80, no specks |
+| H38b | The motion trail is history from pixels whose visible object changed | `temporal` part 2: 90 animated frames, per-pixel object-ID reset off/on, vs converged frame at the same instant | **CONFIRMED**: worst tile 50.7 → 12.4 levels, rmse 7.33 → 5.17; images show the ghost gone |
+| H35 | RIS (M candidates, 1 shadow ray) beats uniform light NEE at equal time | `pathtracer restir`: efficiency 1/(mse·time) | **PARTLY**: 1.5–1.8x at 3 lights, ~2.5x at 32–128 lights (M=8–16). Converged RIS matches the reference (worst tile 0.3–0.56): unbiased |
+| H36 | Uniform NEE degrades with light count, RIS much less | same, lights 3/8/32/128 (constant total power) | **PARTLY**: uniform rmse 16 → 22 → 24 → 24; RIS M=8 13 → 19 → 16 → 16 |
+| H39 (new) | With many lights, intersection (every ray tests every light disk), not sampling, is the bottleneck | ms/frame vs light count | **SUPPORTED**: 5.7 → 7.4 → 15 → 45 ms/frame for 3 → 128 lights. Next: cull the coplanar ceiling lights with one plane test + grid lookup (a tiny light BVH) |
+
+Caveat: in `restir`, each scene's uniform run follows the expensive reference render (GPU clock
+state), so uniform may read a little slow; treat gains as ±20%.
+
+New: `Scene.manyLights n` / `--scene lights<N>`; Metal uniforms gained `ris`, `spatial`, `flags`;
+viewer: L toggles RIS (default on, M=8), per-pixel ID history reset (default on), `temporal` and
+`restir` harnesses. `check` (reference path tracer, RIS off) still passes on both scenes.
+Not done yet: ReSTIR spatial reuse (H37) and temporal reservoir reuse.

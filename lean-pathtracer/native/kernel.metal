@@ -4,7 +4,11 @@ using namespace metal;
 
 struct Prim { float4 a; float4 c; float4 n; float4 col; float4 emit; }; // a = kind, mat, radius, planeD
 struct Cam  { float4 pos; float4 fwd; float4 right; float4 up; };    // pos.w unused; fwd.w = tanHalf... see host
-struct Uni  { uint w, h, seed, accum, spp, count, maxDepth, light; float tanHalf, aspect, p0, p1; };
+// p0 = history cap (samples, 0 = exact average), p1 = firefly clamp (0 = off).
+// ris = RIS candidates for primary-hit direct light (0 = plain uniform NEE; ReSTIR, H35),
+// spatial = neighbor reservoirs reused (H37), flags bit 0 = per-pixel object-ID history reset.
+struct Uni  { uint w, h, seed, accum, spp, count, maxDepth, light; float tanHalf, aspect, p0, p1;
+              uint ris, spatial, flags, pad; };
 
 static inline uint pcg(uint s) {
   uint st = s * 747796405u + 2891336453u;
@@ -36,14 +40,52 @@ static inline float isect(constant Prim& p, float3 o, float3 d) {
   return dot(q, q) < p.a.z * p.a.z ? t : 0.0f;
 }
 
+// Uniform point on disk light q from two randoms.
+static inline float3 diskPoint(constant Prim& q, float u1, float u2) {
+  float rr = q.a.z * sqrt(u1);
+  float ph = 6.2831853f * u2;
+  float3 axv = fabs(q.n.x) > 0.1f ? float3(0, 1, 0) : float3(1, 0, 0);
+  float3 lu = normalize(cross(axv, q.n.xyz));
+  float3 lv = cross(q.n.xyz, lu);
+  return q.c.xyz + cos(ph) * rr * lu + sin(ph) * rr * lv;
+}
+
+// Shadow test: nothing strictly between o and the light point at distance `dist`.
+static inline bool visibleTo(constant Prim* scene, uint count, float3 o, float3 wd, float dist) {
+  for (uint k = 0; k < count; ++k) {
+    float t = isect(scene[k], o, wd);
+    if (t > 0.0f && t < dist - 1e-3f) return false;
+  }
+  return true;
+}
+
+static inline float lum(float3 c) { return dot(c, float3(0.2126f, 0.7152f, 0.0722f)); }
+
 kernel void trace(constant Prim* scene [[buffer(0)]],
                   constant Cam& cam [[buffer(1)]],
                   constant Uni& u [[buffer(2)]],
                   device float4* accum [[buffer(3)]],
                   device uint* out [[buffer(4)]],
+                  device uint* ids [[buffer(5)]],
                   uint2 gid [[thread_position_in_grid]]) {
   if (gid.x >= u.w || gid.y >= u.h) return;
   uint pix = gid.y * u.w + gid.x;
+  // History mode (animation): each pixel remembers which object its center ray sees. If that
+  // changes (an object moved into or out of the pixel) only this pixel's history restarts, so
+  // moving silhouettes leave no trail while the static rest keeps accumulating.
+  bool resetPix = false;
+  if (u.p0 > 0.0f && (u.flags & 1u)) {
+    float cx = ((float(gid.x) + 0.5f) / float(u.w) * 2.0f - 1.0f) * u.aspect * u.tanHalf;
+    float cy = (1.0f - (float(gid.y) + 0.5f) / float(u.h) * 2.0f) * u.tanHalf;
+    float3 dc = normalize(cam.fwd.xyz + cx * cam.right.xyz + cy * cam.up.xyz);
+    float cbest = 1e30f; uint cid = 0;
+    for (uint k = 0; k < u.count; ++k) {
+      float t = isect(scene[k], cam.pos.xyz, dc);
+      if (t > 0.0f && t < cbest) { cbest = t; cid = k + 1; }
+    }
+    resetPix = ids[pix] != cid;
+    ids[pix] = cid;
+  }
   float3 sum = 0.0f;
   for (uint s = 0; s < u.spp; ++s) {
     uint rng = pcg(pix ^ pcg(u.seed + s * 7919u));
@@ -76,7 +118,38 @@ kernel void trace(constant Prim* scene [[buffer(0)]],
         uint a1 = pcg(rng), a2 = pcg(a1);
         uint b1 = pcg(a2), b2 = pcg(b1), b3 = pcg(b2); rng = b3;
         spec = nl == 0;  // Transport.countNextHit nee .diffuse = !nee
-        if (nl > 0 && p.emit.x == 0.0f && p.emit.y == 0.0f && p.emit.z == 0.0f) {
+        if (nl > 0 && u.ris > 0 && p.emit.x == 0.0f && p.emit.y == 0.0f && p.emit.z == 0.0f) {
+          // RIS (ReSTIR's first stage, H35): M candidates x_i ~ p (uniform light, uniform point;
+          // p = 1/(nl·πR²)), target p̂ = lum(Le)·cs·cl/d² (unshadowed), weights w_i = p̂/p. Keep y
+          // with probability w_i/Σw (streaming reservoir) and estimate F(y)/p̂(y) · Σw/M with ONE
+          // shadow ray. Unbiased: p̂ > 0 wherever F > 0 (F = p̂·Le/(π·lum)·V, up to T).
+          uint rs = pcg(b3 ^ 0x9e3779b9u);
+          float wsum = 0.0f, yphat = 0.0f;
+          float3 yp = 0.0f; uint yl = 0; bool have = false;
+          for (uint m = 0; m < u.ris; ++m) {
+            uint c1 = pcg(rs), c2 = pcg(c1), c3 = pcg(c2), c4 = pcg(c3); rs = c4;
+            uint li = min(uint(toUnit(c3) * float(nl)), nl - 1);
+            constant Prim& q = scene[li];
+            float3 lp = diskPoint(q, toUnit(c1), toUnit(c2));
+            float3 w = lp - o;
+            float d2 = dot(w, w), dist = sqrt(d2);
+            float cs = dot(n, w) / dist, cn = dot(q.n.xyz, w) / dist;
+            float phat = (cs > 0.0f && cn < 0.0f) ? lum(q.emit.xyz) * cs * (-cn) / d2 : 0.0f;
+            float wi = phat * float(nl) * M_PI_F * q.a.z * q.a.z;
+            wsum += wi;
+            if (wi > 0.0f && toUnit(c4) * wsum < wi) { yp = lp; yl = li; yphat = phat; have = true; }
+          }
+          if (have) {
+            constant Prim& q = scene[yl];
+            float3 w = yp - o;
+            float d2 = dot(w, w), dist = sqrt(d2);
+            if (visibleTo(scene, u.count, o, w / dist, dist)) {
+              float cs = dot(n, w) / dist, cn = dot(q.n.xyz, w) / dist;
+              float3 F = q.emit.xyz * (cs * (-cn) / (d2 * M_PI_F));   // BRDF/π; T holds albedo
+              L += T * F / yphat * (wsum / float(u.ris));
+            }
+          }
+        } else if (nl > 0 && p.emit.x == 0.0f && p.emit.y == 0.0f && p.emit.z == 0.0f) {
           uint li = min(uint(toUnit(b3) * float(nl)), nl - 1);
           constant Prim& q = scene[li];
           float rr = q.a.z * sqrt(toUnit(b1));
@@ -117,7 +190,7 @@ kernel void trace(constant Prim* scene [[buffer(0)]],
   }
   // History cap (u.p0 > 0, animation): old samples are rescaled to weigh at most p0 samples,
   // a rolling window instead of a full reset when objects move. 0 = unlimited (exact average).
-  float4 old = u.accum == 0 ? float4(0) : accum[pix];
+  float4 old = (u.accum == 0 || resetPix) ? float4(0) : accum[pix];
   if (u.p0 > 0.0f && old.w > u.p0) old *= u.p0 / old.w;
   float4 acc = old + float4(sum, float(u.spp));
   accum[pix] = acc;

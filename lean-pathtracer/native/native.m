@@ -94,6 +94,19 @@ lean_obj_res pt_set_history(double samples) { g_hist = (float)samples; mb_set_hi
 static void load_scene(b_lean_obj_arg scene);
 lean_obj_res pt_c_set_scene(b_lean_obj_arg scene) { load_scene(scene); return io_unit(); }
 
+lean_obj_res pt_metal_set_options(uint32_t ris, uint32_t spatial, uint32_t flags) {
+  mb_set_options(ris, spatial, flags); return io_unit();
+}
+lean_obj_res pt_metal_set_scene(b_lean_obj_arg scene) {
+  size_t n = lean_sarray_size(scene);
+  double *d = lean_float_array_cptr(scene);
+  float *f = malloc(sizeof(float) * (n ? n : 1));
+  for (size_t i = 0; i < n; ++i) f[i] = (float)d[i];
+  mb_set_scene(f, (uint32_t)(n / 20));
+  free(f);
+  return io_unit();
+}
+
 lean_obj_res pt_set_no_nee(uint32_t v) { g_no_nee = v ? 1 : 0; mb_set_nee(!g_no_nee); return io_unit(); }
 
 static void load_scene(b_lean_obj_arg scene) {

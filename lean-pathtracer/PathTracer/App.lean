@@ -100,17 +100,19 @@ def viewer (w h scale : Nat) (maxFrames : Nat := 0) (sceneName : String := "show
   let animated := sceneName != "cornell"
   let mut s := sceneNamed sceneName 0
   let mut paused := false
+  let mut ris : Nat := 8      -- RIS candidates for direct light (Metal); L toggles 0 / 8
   let mut animT : Float := 0
   -- The window lives in the sdl-host helper (plain C, true main thread);
   -- this process only renders and pipes RGBA frames to it.
   let host ← Host.spawn w h scale "Lean path tracer"
   -- Metal renders inside sdl-host, so its frames never cross the pipe (H11).
   Host.metalInit host (← kernelSrc) s.data
+  Host.setOptions host 8 0 1   -- RIS M=8 on, ID history reset on
   cInit s.data w.toUInt32 h.toUInt32
   IO.println "controls: drag mouse / arrows = look, WASD = move, Q/E = down/up, shift = fast"
   IO.println "          1 = Metal, 2 = C, 3 = pure Lean, [ ] = manual spp per frame, R = reset, Esc = quit"
   IO.println "          Metal picks spp per frame automatically to hold ~60 fps; [ or ] switches to manual"
-  IO.println "          P = pause / resume animation (showcase scene)"
+  IO.println "          P = pause / resume animation, L = toggle RIS light sampling (Metal)"
   let aspect := w.toFloat / h.toFloat
   let mut cam : Camera := {}
   let mut backend := Backend.metal
@@ -145,6 +147,11 @@ def viewer (w h scale : Nat) (maxFrames : Nat := 0) (sceneName : String := "show
     if moved || inp[8]! > 0 || newBackend.isSome then
       accum := 0
       samples := 0
+    if inp[11]! > 0 then
+      ris := if ris == 0 then 8 else 0
+      Host.setOptions host ris.toUInt32 0 1
+      accum := 0
+      samples := 0
     if inp[10]! > 0 then
       paused := !paused
       accum := 0
@@ -166,7 +173,14 @@ def viewer (w h scale : Nat) (maxFrames : Nat := 0) (sceneName : String := "show
     -- then off, so the leftover bias fades as ~256/samples and a still image converges
     -- to the unbiased result. `pathtracer noise` measured clamp 2: specks at 4 spp
     -- 0.72% -> 0.06%.
-    let clampMax : Float := if samples < 256 then 2 else 0
+    -- (Old schedule: clamp 2 for the first 256 samples, then off. While animating, a pixel
+    -- only averages ~32 samples, so once the global count passed 256 each firefly weighed
+    -- 1/32 and the settled image filled with specks: the "settles, then deteriorates" bug.)
+    -- Now the clamp tracks the samples a pixel actually averages, `neff`: clamp = max(2,
+    -- 0.05·neff) bounds any single sample's effect on the pixel at ~5% of full white, and
+    -- still grows without bound when static, so the image converges (bias → 0).
+    let neff := if animated && !paused then min samples 32 else samples
+    let clampMax : Float := max 2 (0.05 * neff.toFloat)
     let camBuf := cam.toBuffer aspect
     let t0 ← IO.monoNanosNow
     if backend == .metal then
@@ -209,7 +223,7 @@ def viewer (w h scale : Nat) (maxFrames : Nat := 0) (sceneName : String := "show
     if el > 0.5 then
       let fps := statFrames.toFloat / el
       let ms := fps * (w * h * spp).toFloat / 1e6
-      Host.setTitle host s!"{backend.name} | {w}x{h} | {fps.round} fps | {ms.round} Msamples/s | {spp} spp/frame{if autoSpp && backend == .metal then " (auto)" else ""} | {samples} spp total"
+      Host.setTitle host s!"{backend.name} | {w}x{h} | {fps.round} fps | {ms.round} Msamples/s | {spp} spp/frame{if autoSpp && backend == .metal then " (auto)" else ""} | {samples} spp total{if backend == .metal then (if ris > 0 then s!" | RIS {ris}" else " | uniform NEE") else ""}"
       statT := now
       statFrames := 0
   Host.quit host
@@ -469,4 +483,99 @@ def shot (sceneName : String) (t : Float) (w h spp : Nat) (out : String) : IO Un
     metalRender camBuf i.toUInt32 (1 + i).toUInt32 (min spp 64).toUInt32 maxDepth 0
   writePPM out w h (← readRGBA 1)
   IO.println s!"wrote {out} ({sceneName}, t={t}, {w}x{h}, {spp} spp)"
+end PathTracer.App
+
+namespace PathTracer.App
+open PathTracer FFI
+
+/-- Converged, unbiased Metal reference of `s` (64-spp chunks, no clamp, no history). -/
+def metalReference (s : Scene) (camBuf : FloatArray) (spp : Nat) : IO ByteArray := do
+  metalSetScene s.data
+  setHistory 0
+  for i in [0:spp / 64] do
+    metalRender camBuf i.toUInt32 (900000 + i).toUInt32 64 maxDepth 0
+  readRGBA 1
+
+/-- H38 harness: replays the viewer's frame schedule through Metal.
+1. Deterioration: static scene, 32-sample history (as while animating), old clamp schedule
+   (2 until 256 samples, then off) vs new (max 2 (0.05·neff)); rmse and specks per checkpoint.
+2. Trail: animate the orange ball for 90 frames with the per-pixel object-ID reset off/on;
+   rmse of the last frame vs a converged render at the same instant; images saved. -/
+def temporal (w h : Nat) : IO Unit := do
+  let camBuf := ({} : Camera).toBuffer (w.toFloat / h.toFloat)
+  let s0 := showcase 0.7
+  metalInit (← kernelSrc) s0.data w.toUInt32 h.toUInt32
+  let ref ← metalReference s0 camBuf 8192
+  let r2 (x : Float) := (x * 100).round / 100
+  IO.println "1) static showcase, history 32, 2 spp/frame: rmse / specks% at frame N"
+  for (name, oldSched) in [("old clamp schedule", true), ("new clamp schedule", false)] do
+    metalSetOptions 0 0 1
+    setHistory 32
+    let mut samples := 0
+    let mut line := s!"   {name}:"
+    for f in [0:600] do
+      let neff := min samples 32
+      let clampMax : Float := if oldSched then (if samples < 256 then 2 else 0) else max 2 (0.05 * neff.toFloat)
+      metalRender camBuf f.toUInt32 (5000 + f).toUInt32 2 maxDepth clampMax
+      samples := samples + 2
+      if f + 1 ∈ [50, 100, 150, 200, 300, 600] then
+        let img ← readRGBA 1
+        let (mse, _) := compareRGBA w h img ref
+        line := line ++ s!"  f{f+1}: {r2 mse.sqrt}/{r2 (100 * speckFraction w h img ref)}"
+    IO.println line
+  IO.println "2) animated ball, 90 frames at 60 Hz, history 32, new clamp: last frame vs converged"
+  let tEnd := 0.7 + 89.0 / 60.0
+  let refEnd ← metalReference (showcase tEnd) camBuf 4096
+  for (name, flags) in [("no ID reset", (0 : UInt32)), ("ID reset   ", 1)] do
+    metalSetOptions 0 0 flags
+    setHistory 32
+    for f in [0:90] do
+      metalSetScene (showcase (0.7 + f.toFloat / 60)).data
+      metalRender camBuf f.toUInt32 (7000 + f).toUInt32 2 maxDepth 2
+    let img ← readRGBA 1
+    let (mse, tile) := compareRGBA w h img refEnd
+    let file := s!"trail_{flags}.ppm"
+    writePPM file w h img
+    IO.println s!"   {name}: rmse {r2 mse.sqrt}, worst tile {r2 tile} -> {file}"
+  metalSetOptions 0 0 1
+  setHistory 0
+
+end PathTracer.App
+
+namespace PathTracer.App
+open PathTracer FFI
+
+/-- H35/H36 harness: uniform light NEE vs RIS (M candidates) as the light count grows.
+Per scene: converged uniform-NEE reference; per mode: rmse of a fresh 4-spp frame, ms per
+1-spp frame, efficiency 1/(mse·time) relative to uniform, and converged bias (worst tile). -/
+def restir (w h : Nat) : IO Unit := do
+  let camBuf := ({} : Camera).toBuffer (w.toFloat / h.toFloat)
+  let s0 := sceneNamed "showcase" 0.7
+  metalInit (← kernelSrc) s0.data w.toUInt32 h.toUInt32
+  setHistory 0
+  let r2 (x : Float) := (x * 100).round / 100
+  IO.println s!"{w}x{h}; rmse at 4 spp vs converged uniform reference; efficiency = 1/(mse·time), uniform = 1"
+  for sceneName in ["showcase", "lights8", "lights32", "lights128"] do
+    let s := sceneNamed sceneName 0.7
+    metalSetOptions 0 0 1
+    let ref ← metalReference s camBuf 8192
+    let mut base : Float := 0
+    for ris in [0, 4, 8, 16] do
+      metalSetOptions ris.toUInt32 0 1
+      -- time: 20 one-spp frames
+      let t0 ← IO.monoNanosNow
+      for f in [0:20] do
+        metalRender camBuf f.toUInt32 (300 + f).toUInt32 1 maxDepth 0
+      let ms := ((← IO.monoNanosNow) - t0).toFloat / 1e6 / 20
+      metalRender camBuf 0 4242 4 maxDepth 0
+      let (mse, _) := compareRGBA w h (← readRGBA 1) ref
+      let eff := 1 / (mse * ms)
+      if ris == 0 then base := eff
+      -- bias: converge this mode and compare tile means with the reference
+      for i in [0:16] do
+        metalRender camBuf i.toUInt32 (77000 + i).toUInt32 64 maxDepth 0
+      let (_, tile) := compareRGBA w h (← readRGBA 1) ref
+      IO.println s!"{sceneName}  {if ris == 0 then "uniform  " else s!"RIS M={ris}"}  rmse {r2 mse.sqrt}  {r2 ms} ms/frame  efficiency {r2 (eff / base)}x  converged worst tile {r2 tile}"
+  metalSetOptions 0 0 1
+
 end PathTracer.App

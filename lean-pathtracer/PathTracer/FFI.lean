@@ -21,6 +21,12 @@ namespace PathTracer.FFI
 /-- Replace the C backend's scene without resetting its buffers (animation). -/
 @[extern "pt_c_set_scene"] opaque cSetScene (scene : @& FloatArray) : IO Unit
 
+/-- Metal options: RIS candidates (0 = uniform NEE), spatial reuse neighbors, flags (bit 0:
+per-pixel object-ID history reset). -/
+@[extern "pt_metal_set_options"] opaque metalSetOptions (ris spatial flags : UInt32) : IO Unit
+/-- Replace the Metal scene (animation), keeping accumulation buffers. -/
+@[extern "pt_metal_set_scene"] opaque metalSetScene (scene : @& FloatArray) : IO Unit
+
 @[extern "pt_c_init"] opaque cInit (scene : @& FloatArray) (w h : UInt32) : IO Unit
 @[extern "pt_c_render"] opaque cRender (cam : @& FloatArray) (accum seed spp depth : UInt32) : IO Unit
 @[extern "pt_present_c"] opaque presentC : IO Unit

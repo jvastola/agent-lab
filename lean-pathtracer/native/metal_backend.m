@@ -5,17 +5,21 @@
 
 typedef struct { float a[4], c[4], n[4], col[4], emit[4]; } Prim;   // 20 floats, matches Lean stride
 typedef struct { float pos[4], fwd[4], right[4], up[4]; } Cam;
-typedef struct { uint32_t w, h, seed, accum, spp, count, maxDepth, light; float tanHalf, aspect, p0, p1; } Uni;
+typedef struct { uint32_t w, h, seed, accum, spp, count, maxDepth, light; float tanHalf, aspect, p0, p1;
+                 uint32_t ris, spatial, flags, pad; } Uni;   // must match kernel.metal
 
 static id<MTLDevice> g_dev;
 static id<MTLCommandQueue> g_q;
 static id<MTLComputePipelineState> g_pso;
-static id<MTLBuffer> g_scene, g_accum, g_out;
+static id<MTLBuffer> g_scene, g_accum, g_out, g_ids;
 static uint32_t g_w, g_h, g_count;
 static uint32_t g_nlights = 0;   // NEE: the scene lists its lights first
 static char g_err[512];
 static int g_nee = 1;
 static float g_hist = 0;
+static uint32_t g_ris = 0, g_spatial = 0, g_flags = 1;
+
+void mb_set_options(uint32_t ris, uint32_t spatial, uint32_t flags) { g_ris = ris; g_spatial = spatial; g_flags = flags; }
 
 void mb_set_history(float samples) { g_hist = samples; }
 
@@ -42,6 +46,7 @@ const char *mb_init(const char *kernel_src, const float *prims, uint32_t count, 
     g_scene = [g_dev newBufferWithBytes:prims length:sizeof(Prim) * count options:MTLResourceStorageModeShared];
     g_accum = [g_dev newBufferWithLength:(size_t)w * h * 16 options:MTLResourceStorageModePrivate];
     g_out = [g_dev newBufferWithLength:(size_t)w * h * 4 options:MTLResourceStorageModeShared];
+    g_ids = [g_dev newBufferWithLength:(size_t)w * h * 4 options:MTLResourceStorageModePrivate];
   }
   return NULL;
 }
@@ -53,7 +58,8 @@ void mb_render(const float cam[14], uint32_t accum, uint32_t seed, uint32_t spp,
       c.pos[i] = cam[i]; c.fwd[i] = cam[3 + i]; c.right[i] = cam[6 + i]; c.up[i] = cam[9 + i];
     }
     c.pos[3] = c.fwd[3] = c.right[3] = c.up[3] = 0;
-    Uni u = {g_w, g_h, seed, accum, spp, g_count, depth, (g_nee ? g_nlights : 0u), cam[12], cam[13], g_hist, clamp_max};
+    Uni u = {g_w, g_h, seed, accum, spp, g_count, depth, (g_nee ? g_nlights : 0u), cam[12], cam[13], g_hist, clamp_max,
+             g_ris, g_spatial, g_flags, 0};
     id<MTLCommandBuffer> cb = [g_q commandBuffer];
     id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
     [enc setComputePipelineState:g_pso];
@@ -62,6 +68,7 @@ void mb_render(const float cam[14], uint32_t accum, uint32_t seed, uint32_t spp,
     [enc setBytes:&u length:sizeof u atIndex:2];
     [enc setBuffer:g_accum offset:0 atIndex:3];
     [enc setBuffer:g_out offset:0 atIndex:4];
+    [enc setBuffer:g_ids offset:0 atIndex:5];
     [enc dispatchThreads:MTLSizeMake(g_w, g_h, 1) threadsPerThreadgroup:MTLSizeMake(16, 16, 1)];
     [enc endEncoding];
     [cb commit];

@@ -42,11 +42,11 @@ def parseNum (s : String) : Float :=
 
 /-- The 10-float input snapshot, mirroring `FFI.poll`'s layout. -/
 def zeroInput : FloatArray :=
-  FloatArray.mk (Array.replicate 11 0)
+  FloatArray.mk (Array.replicate 12 0)
 
 def parseInput (line : String) : FloatArray :=
   let nums := (line.splitOn " ").map parseNum
-  FloatArray.mk ((Array.range 11).map fun i => nums[i]?.getD 0)
+  FloatArray.mk ((Array.range 12).map fun i => nums[i]?.getD 0)
 
 /-- The directory holding this executable (`.lake/build/bin`), found via `IO.appPath`
 so the viewer works no matter which directory it is launched from. -/
@@ -121,6 +121,12 @@ def setScene (s : Session) (scene : FloatArray) : IO Unit := do
   let mut msg := pushU32 (ByteArray.empty.push 'S'.toNat.toUInt8) (scene.size / 20).toUInt32
   for x in scene do
     msg := pushF32 msg x
+  writeAll s.stdin msg
+  s.stdin.flush
+
+/-- Metal options in the host: RIS candidates, spatial reuse, flags (no reply). -/
+def setOptions (s : Session) (ris spatial flags : UInt32) : IO Unit := do
+  let msg := pushU32 (pushU32 (pushU32 (ByteArray.empty.push 'O'.toNat.toUInt8) ris) spatial) flags
   writeAll s.stdin msg
   s.stdin.flush
 

@@ -8,6 +8,8 @@ def usage : String := "usage:
   pathtracer check [W H SPP] [--no-metal] [--no-nee]  assert Metal, C and Lean agree (tile means, tol 1.5); --no-metal: C vs Lean only
   pathtracer quality [W H]            MSE vs spp, C/Lean x NEE on/off (CSV; equal-quality harness)
   pathtracer shot [scene] [W H SPP T10] [out.ppm]  offline Metal screenshot (T10 = time × 10)
+  pathtracer temporal [W H]           viewer schedule replay: deterioration + trail tests (H38)
+  pathtracer restir [W H]             uniform NEE vs RIS as light count grows (H35/H36)
   pathtracer noise [W H]              early-frame noise vs clamp and spp (viewer quality)
   pathtracer render [W H SPP] [out.ppm]  original verified offline renderer"
 
@@ -36,6 +38,8 @@ def main (args : List String) : IO Unit := do
     let sceneName := (args.drop 1).head?.getD "showcase"
     let out := (args.find? (·.endsWith ".ppm")).getD "shot.ppm"
     App.shot sceneName ((nums[3]?.getD 0).toFloat / 10) (nums[0]?.getD 960) (nums[1]?.getD 540) (nums[2]?.getD 1024) out
+  | some "temporal" => App.temporal (nums[0]?.getD 640) (nums[1]?.getD 360)
+  | some "restir" => App.restir (nums[0]?.getD 640) (nums[1]?.getD 360)
   | some "noise" => App.noise (nums[0]?.getD 640) (nums[1]?.getD 360)
   | some "help" | some "--help" => IO.println usage
   | _ =>

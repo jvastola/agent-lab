@@ -118,9 +118,55 @@ def showcase (t : Float := 0) : Scene :=
     sphere (bx, by_, bz) 7 (0.9, 0.45, 0.1) (0, 0, 0)     -- orange, moving
   ]
 
-/-- Scenes by name (CLI `--scene`). -/
+/-- Hue `h ∈ [0,1)` to a saturated RGB triple (max channel 1). -/
+def hueRGB (h : Float) : Float × Float × Float :=
+  let f (n : Float) : Float :=
+    let k := (n + h * 6) - 6 * Float.floor ((n + h * 6) / 6)
+    let v := 1 - max 0 (min 1 (min (k - 1) (4 - k)))
+    0.25 + 0.75 * v
+  (f 5, f 3, f 1)
+
+/-- The showcase room and objects under a ceiling grid of `n` small colored disk lights.
+Total emitted power is held at roughly the 3-light showcase's, so variants differ only in how
+the light is split (the many-lights test for ReSTIR, H36). -/
+def manyLights (n : Nat) (t : Float := 0) : Scene :=
+  let n := max 1 n
+  let cols := min n 8
+  let rows := (n + cols - 1) / cols
+  let r : Float := 3
+  let power : Float := 2400   -- ≈ Σ emit·r² of the showcase lights
+  let e := power / (n.toFloat * r * r)
+  let lights := (List.range n).map fun i =>
+    let col := i % cols
+    let row := i / cols
+    let x := 12 + 76 * col.toFloat / (max 1 (cols - 1)).toFloat
+    let z := 25 + 115 * row.toFloat / (max 1 (rows - 1)).toFloat
+    let (cr, cg, cb) := hueRGB (i.toFloat / n.toFloat)
+    disk (x, 79.95, z) (0, -1, 0) r (e * cr, e * cg, e * cb)
+  let orbit := 0.6 * t
+  let bx := 50 + 20 * Float.cos orbit
+  let bz := 82 + 20 * Float.sin orbit
+  let by_ := 7 + 9 * Float.abs (Float.sin (2.2 * t))
+  Scene.ofRows (lights ++ [
+    plane (1, 0, 0) 0 (0.75, 0.75, 0.75),
+    plane (-1, 0, 0) (-100) (0.75, 0.75, 0.75),
+    plane (0, 0, 1) 0 (0.75, 0.75, 0.75),
+    plane (0, 0, -1) (-170) (0.1, 0.1, 0.1),
+    plane (0, 1, 0) 0 (0.75, 0.75, 0.75),
+    plane (0, -1, 0) (-80) (0.75, 0.75, 0.75),
+    sphere (25, 13, 45) 13 (0.95, 0.95, 0.95) (0, 0, 0) (mirror := true),
+    sphere (76, 10, 42) 10 (0.8, 0.8, 0.8) (0, 0, 0),
+    sphere (88, 9, 90) 9 (0.8, 0.8, 0.8) (0, 0, 0),
+    sphere (12, 6, 88) 6 (0.8, 0.8, 0.8) (0, 0, 0),
+    sphere (52, 5, 40) 5 (0.8, 0.8, 0.8) (0, 0, 0),
+    sphere (bx, by_, bz) 7 (0.9, 0.45, 0.1) (0, 0, 0)
+  ])
+
+/-- Scenes by name (CLI `--scene`): `cornell`, `showcase`, or `lights<N>` (e.g. `lights32`). -/
 def sceneNamed (name : String) (t : Float := 0) : Scene :=
-  if name == "cornell" then cornell else showcase t
+  if name == "cornell" then cornell
+  else if name.startsWith "lights" then manyLights ((name.drop 6).toNat?.getD 32) t
+  else showcase t
 
 /-! ## Camera -/
 

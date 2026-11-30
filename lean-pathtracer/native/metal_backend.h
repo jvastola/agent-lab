@@ -24,5 +24,9 @@ void mb_set_scene(const float *prims, uint32_t count);
 // rescaled to weigh at most this many: a rolling window instead of a full reset.
 void mb_set_history(float samples);
 
+// ris = RIS candidates for primary-hit direct light (0 = uniform NEE), spatial = neighbor
+// reservoirs reused, flags bit 0 = per-pixel object-ID history reset (default on).
+void mb_set_options(uint32_t ris, uint32_t spatial, uint32_t flags);
+
 // Last frame as w*h RGBA8 (CPU-visible shared memory; no copy).
 const void *mb_output(void);
