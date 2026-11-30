@@ -1,0 +1,5 @@
+# personal conversation data and trained weights - never commit
+data/
+out/
+.venv/
+*.log
