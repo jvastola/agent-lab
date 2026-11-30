@@ -58,9 +58,19 @@ static inline float3 diskPoint(const device Prim& q, float u1, float u2) {
 struct BNode { float4 bmin; float4 bmax; };
 struct BInfo { uint nodes, nplanes, on, pad; };
 
+// ---- Coplanar light grid (H121) ---------------------------------------------------------
+// When every prefix light (indices [0, nl)) is a disk in one plane, the host (metal_backend.m)
+// keeps them out of the BVH and the linear scan and this grid tests them instead: one plane
+// hit, then the candidates of the hit's cell. ui.w = 0 disables it (lights then sit in the
+// BVH / linear scan like any other primitive). Candidates only select; the math is isect().
+// n = plane normal, g = (x0, z0, cellX, cellZ), d.x = plane offset D (n·p = D),
+// ui = (nx, nz, nl, on). Cell lists: cstart[c]..cstart[c+1] index clist.
+struct LG { float4 n; float4 g; float4 d; uint4 ui; };
+
 #define BVH_ARGS const device Prim* scene, uint count, constant BInfo& bi, const device BNode* nodes, \
-                 const device uint* bidx, const device uint* bplanes
-#define BVH_PASS scene, u.count, bi, nodes, bidx, bplanes
+                 const device uint* bidx, const device uint* bplanes, constant LG& lg, \
+                 const device uint* cstart, const device uint* clist
+#define BVH_PASS scene, u.count, bi, nodes, bidx, bplanes, lg, cstart, clist
 
 static inline bool boxHit(BNode nd, float3 o, float3 invd, float best) {
   float3 t1 = (nd.bmin.xyz - o) * invd, t2 = (nd.bmax.xyz - o) * invd;
@@ -77,23 +87,31 @@ static inline float boxDist(BNode nd, float3 o, float3 invd, float best) {
   return (tmax >= max(tmin, 0.0f) && tmin < best) ? max(tmin, 0.0f) : 1e30f;
 }
 
-// Closest hit: returns t (1e30 on miss) and the primitive index in `bk` (-1 on miss).
-static inline float closestHit(BVH_ARGS, float3 o, float3 d, thread int& bk) {
-  float best = 1e30f; bk = -1;
-  if (bi.on == 0u) {
-    for (uint k = 0; k < count; ++k) {
-      float t = isect(scene[k], o, d);
-      if (t > 0.0f && t < best) { best = t; bk = int(k); }
-    }
-    return best;
-  }
+// Cell of the light-plane hit along the ray (candidates are cstart[c]..cstart[c+1]), or -1 when
+// the ray cannot hit a light nearer than `lim`.
+static inline int lightCell(constant LG& lg, float3 o, float3 d, float lim) {
+  float3 n = lg.n.xyz;
+  float denom = dot(n, d);
+  if (fabs(denom) < 1e-9f) return -1;
+  float t = (lg.d.x - dot(n, o)) / denom;
+  if (t <= 1e-3f || t >= lim) return -1;
+  float3 q = o + t * d;
+  float fx = clamp((q.x - lg.g.x) / lg.g.z, 0.0f, float(lg.ui.x) - 1.0f);
+  float fz = clamp((q.z - lg.g.y) / lg.g.w, 0.0f, float(lg.ui.y) - 1.0f);
+  return int(uint(fz) * lg.ui.x + uint(fx));
+}
+
+// BVH part of the closest-hit search (planes, then the tree): updates best / bk.
+static inline void bvhClosest(const device Prim* scene, constant BInfo& bi, const device BNode* nodes,
+                              const device uint* bidx, const device uint* bplanes,
+                              float3 o, float3 d, thread float& best, thread int& bk) {
   for (uint i = 0; i < bi.nplanes; ++i) {
     uint k = bplanes[i]; float t = isect(scene[k], o, d);
     if (t > 0.0f && t < best) { best = t; bk = int(k); }
   }
-  if (bi.nodes == 0u) return best;
+  if (bi.nodes == 0u) return;
   float3 invd = 1.0f / d;
-  if (boxDist(nodes[0], o, invd, best) >= 1e30f) return best;
+  if (boxDist(nodes[0], o, invd, best) >= 1e30f) return;
   // Near-child-first: entries carry the box entry distance, so subtrees beyond the current
   // closest hit are skipped when popped.
   uint stack[32]; float sdist[32]; int sp = 0; stack[sp] = 0; sdist[sp] = 0.0f; sp++;
@@ -115,16 +133,35 @@ static inline float closestHit(BVH_ARGS, float3 o, float3 d, thread int& bk) {
       if (dl < 1e30f && sp < 31) { stack[sp] = nearI; sdist[sp] = dl; sp++; }
     }
   }
+}
+
+// Closest hit: returns t (1e30 on miss) and the primitive index in `bk` (-1 on miss).
+static inline float closestHit(BVH_ARGS, float3 o, float3 d, thread int& bk) {
+  float best = 1e30f; bk = -1;
+  if (bi.on == 0u) {
+    for (uint k = lg.ui.w ? lg.ui.z : 0u; k < count; ++k) {
+      float t = isect(scene[k], o, d);
+      if (t > 0.0f && t < best) { best = t; bk = int(k); }
+    }
+  } else {
+    bvhClosest(scene, bi, nodes, bidx, bplanes, o, d, best, bk);
+  }
+  if (lg.ui.w) {
+    int c = lightCell(lg, o, d, best);
+    if (c >= 0) {
+      for (uint e = cstart[c]; e < cstart[c + 1]; ++e) {
+        uint k = clist[e]; float t = isect(scene[k], o, d);
+        if (t > 0.0f && t < best) { best = t; bk = int(k); }
+      }
+    }
+  }
   return best;
 }
 
-// Shadow test with early exit (any hit strictly before the light point at distance `dist`).
-static inline bool occluded(BVH_ARGS, float3 o, float3 wd, float dist) {
-  float lim = dist - 1e-3f;
-  if (bi.on == 0u) {
-    for (uint k = 0; k < count; ++k) { float t = isect(scene[k], o, wd); if (t > 0.0f && t < lim) return true; }
-    return false;
-  }
+// BVH part of the shadow test (planes, then the tree); true on any hit before `lim`.
+static inline bool bvhOccluded(const device Prim* scene, constant BInfo& bi, const device BNode* nodes,
+                               const device uint* bidx, const device uint* bplanes,
+                               float3 o, float3 wd, float lim) {
   for (uint i = 0; i < bi.nplanes; ++i) {
     float t = isect(scene[bplanes[i]], o, wd); if (t > 0.0f && t < lim) return true;
   }
@@ -142,6 +179,27 @@ static inline bool occluded(BVH_ARGS, float3 o, float3 wd, float dist) {
   return false;
 }
 
+// Shadow test with early exit (any hit strictly before the light point at distance `dist`).
+static inline bool occluded(BVH_ARGS, float3 o, float3 wd, float dist) {
+  float lim = dist - 1e-3f;
+  if (bi.on == 0u) {
+    for (uint k = lg.ui.w ? lg.ui.z : 0u; k < count; ++k) {
+      float t = isect(scene[k], o, wd); if (t > 0.0f && t < lim) return true;
+    }
+  } else if (bvhOccluded(scene, bi, nodes, bidx, bplanes, o, wd, lim)) {
+    return true;
+  }
+  if (lg.ui.w) {
+    int c = lightCell(lg, o, wd, lim);
+    if (c >= 0) {
+      for (uint e = cstart[c]; e < cstart[c + 1]; ++e) {
+        float t = isect(scene[clist[e]], o, wd); if (t > 0.0f && t < lim) return true;
+      }
+    }
+  }
+  return false;
+}
+
 static inline float lum(float3 c) { return dot(c, float3(0.2126f, 0.7152f, 0.0722f)); }
 
 kernel void trace(const device Prim* scene [[buffer(0)]],
@@ -155,6 +213,9 @@ kernel void trace(const device Prim* scene [[buffer(0)]],
                   const device BNode* nodes [[buffer(8)]],
                   const device uint* bidx [[buffer(9)]],
                   const device uint* bplanes [[buffer(10)]],
+                  constant LG& lg [[buffer(11)]],
+                  const device uint* cstart [[buffer(12)]],
+                  const device uint* clist [[buffer(13)]],
                   uint2 gid [[thread_position_in_grid]]) {
   if (gid.x >= u.w || gid.y >= u.h) return;
   uint pix = gid.y * u.w + gid.x;

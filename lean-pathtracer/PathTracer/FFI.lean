@@ -62,6 +62,8 @@ per-pixel object-ID history reset). -/
 
 /-- Metal BVH for closest-hit and shadow rays (1 = on, the default; 0 = linear scan). -/
 @[extern "pt_metal_set_bvh"] opaque metalSetBvh (on : UInt32) : IO Unit
+/-- H121: coplanar light grid for the Metal backend (1 = on, the default; 0 = lights in the BVH). -/
+@[extern "pt_metal_set_lightgrid"] opaque metalSetLightGrid (on : UInt32) : IO Unit
 
 end PathTracer.FFI
 

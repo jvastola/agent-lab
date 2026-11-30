@@ -35,5 +35,9 @@ void mb_set_movers(const float *bounds, uint32_t n);
 // BVH acceleration for closest-hit and shadow rays (default on; 0 = original linear scan).
 void mb_set_bvh(int on);
 
+// Coplanar light grid (H121, port of H39): when all emissive prefix lights are disks in one
+// plane, they are tested through a 2D grid instead of the BVH / linear scan (default on).
+void mb_set_lightgrid(int on);
+
 // Last frame as w*h RGBA8 (CPU-visible shared memory; no copy).
 const void *mb_output(void);
