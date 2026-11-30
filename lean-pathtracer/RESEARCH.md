@@ -205,3 +205,66 @@ kernel when the visible point is near a mover or a mover's old/new position bloc
 history restart + 4x samples for those pixels only. `temporal` part 2, worst tile vs converged:
 no reset 50.7 → ID reset 12.4 → **ID reset + dependency tracking 8.9** levels. Trade-off: the moving
 ball's own pixels restart every frame (correct but noisy); H46 is the fix.
+
+## 8. Hybrid raster + ray pipeline: where a "1000x" could come from (theory, 2026-11-29)
+
+### Principle: each stage uses the cheapest *exact* method for its job
+
+| Job | Today | Hybrid choice | Why |
+|---|---|---|---|
+| Primary visibility (what each pixel sees) | 1 ray/pixel/sample | **Rasterize**: quads for walls and lights, sphere *impostors* (a quad whose fragment shader solves ray–sphere exactly, writes true depth) | Exact for our analytic shapes, and it yields a **G-buffer for free**: position, normal, albedo, object ID, **motion vectors**. Those are what reuse, denoising and reprojection need. |
+| Direct light | NEE / RIS, 1 shadow ray per bounce | **Analytic unshadowed + stochastic shadow ratio** (Heitz et al. 2018): integrate the light in closed form (disk lights → exact Lambert irradiance; LTC for glossy), estimate only the *visibility ratio* with ReSTIR samples, denoise the ratio | Noise-free lighting where unoccluded; noise only in penumbrae |
+| Shadows | Ray, closest-hit loop | Ray, **any-hit with early exit** (P6) | Raster shadow maps alias and leak on area lights; rays stay exact |
+| Mirror | Ray | Ray (from G-buffer) | Rasterization can't do exact reflections |
+| Indirect light | 4 more random bounces/pixel | **World-space radiance cache or probes** (H40/H41), dependency-invalidated | Smooth: computed sparsely, reused by all pixels |
+| Resolution | Native 640×360 | Render at ½×½, **MetalFX temporal upscaling** (on M1, macOS 13+) | 4x fewer shaded pixels; upscaler uses the motion vectors |
+| Time | Restart on motion | **Reprojection** with motion vectors + dependency invalidation | Most samples survive camera *and* object motion |
+| Noise | Accumulation only | **Denoiser** (SVGF / MPSSVGF) on the G-buffer | Turns 1-spp signals into usable frames |
+
+### The multiplier budget (to test, not assume)
+
+Rays per pixel per frame: today ≈ 1 primary + 5 bounces + 5 shadow ≈ **10**. Hybrid ≈ 0 primary
+(raster) + 1 shadow (ReSTIR) + ~0.25 cache refresh ≈ **1.25** → **~8x fewer rays**.
+
+Then quality per ray, at equal time (each factor its own hypothesis and harness):
+
+| Factor | Mechanism | Plausible gain | Test |
+|---|---|---|---|
+| F1 | Fewer rays per pixel (above) | 5–8x | ms/frame at equal spp |
+| F2 | ReSTIR spatial + temporal reuse | 3–10x (direct) | `restir` + reuse |
+| F3 | Analytic direct + shadow ratio | 2–10x where lights are unoccluded | `noise` on direct only |
+| F4 | Radiance cache for indirect | 3–10x (indirect) | `quality` split direct/indirect |
+| F5 | Upscaling ½×½ | ~4x shading work | rmse vs native at equal time |
+| F6 | Reprojection (motion) | 4–16x effective samples while moving | `temporal` with camera motion |
+| F7 | Denoiser | 3–5x rmse at 1–4 spp | `noise` |
+
+Naively multiplied this is 10⁴–10⁶x, which is **not** credible. The factors overlap: denoising,
+reuse and reprojection all exploit the same spatial and temporal correlation, and several add bias.
+The honest claim is that **≥ 1000x equal-quality efficiency vs per-pixel path tracing *during
+motion*** is plausible. That's roughly what current real-time path tracers report (1 spp + ReSTIR
++ reconstruction + upscaling), and each factor can be falsified on its own.
+
+### Metric (so "1000x" means something)
+
+Efficiency = 1 / (rmse² × ms per frame) against a converged reference, measured **(a)** on a static
+camera after N frames and **(b)** during scripted camera and object motion at 60 fps (the case that
+matters). Baseline = today's Metal path tracer with 1 spp/frame and no reuse. Bias is reported
+separately (converged tile-mean error), because several stages trade bias for variance.
+
+### Experiments (each falsifiable, smallest first)
+
+| ID | Hypothesis | Smallest test | Prediction |
+|---|---|---|---|
+| H47 | Rasterized G-buffer (impostor spheres) matches ray-cast primary hits exactly | Compare object ID, depth and normal per pixel against the center-ray cast | ≥ 99.9% identical object IDs; differences only on silhouette pixels |
+| H48 | Raster primary pass is cheaper than ray-cast primary *and* scales better with object count | ms for the primary pass at 15, 140 and 1000 primitives | Similar at 15; raster ≫ faster at 1000 (no per-pixel loop over primitives) |
+| H49 | Analytic unshadowed disk lighting + stochastic shadow ratio beats NEE/RIS at equal time on direct light | `noise` on direct-only images | ≥ 3x efficiency away from penumbrae |
+| H50 | MetalFX temporal upscaling from 320×180 beats native 640×360 at equal time | rmse vs native reference, scripted motion | Win on efficiency, loss on thin features (the mirror reflections) |
+| H51 | The full hybrid reaches ≥ 1000x motion-case efficiency vs baseline | Scripted-motion harness, factor ablation (remove one stage at a time) | 300–3000x; ablation shows which factors overlap |
+
+### What Lean contributes here
+
+Not timing proofs, but **contracts between stages**, which is where hybrid pipelines break:
+G-buffer layout and index math in bounds (as `Scene.get`); reprojection lookups proven in bounds or
+explicitly rejected; ReSTIR combination weights summing to 1 (provable algebra on the weight
+formulas); the `Transport` counting rule extended to "analytic direct + stochastic shadow + cache
+lookup", so no light path is counted twice or dropped when stages hand off.
