@@ -42,7 +42,7 @@ def LeanCpu.new (w h : Nat) (nb : Nat := 16) : LeanCpu :=
     FloatArray.mk (Array.replicate (3 * w * rows) 0)⟩
 
 /-- Render one frame into the accumulators; returns the new state and the RGBA image. -/
-def LeanCpu.frame (st : LeanCpu) (s : Scene) (cam : FloatArray) (w h accum seed spp : Nat) :
+def LeanCpu.frame (st : LeanCpu) (s : Scene) (cam : FloatArray) (w h accum seed spp : Nat) (useNee : Bool := true) :
     LeanCpu × ByteArray :=
   let nb := st.bands.size
   let total := (accum + 1) * spp
@@ -51,7 +51,7 @@ def LeanCpu.frame (st : LeanCpu) (s : Scene) (cam : FloatArray) (w h accum seed 
   let tasks := st.bands.zipIdx.map fun (band, b) =>
     Task.spawn fun _ =>
       let band := if accum == 0 then zeroFill band else band
-      let band := Fast.renderBand s cam w h (b * h / nb) ((b + 1) * h / nb) seed spp band
+      let band := Fast.renderBand s cam w h (b * h / nb) ((b + 1) * h / nb) seed spp band useNee
       (band, toneMap band total (ByteArray.emptyWithCapacity (band.size / 3 * 4)))
   let done := tasks.map Task.get
   -- Single preallocated buffer + ordered copySlice per band: same bytes as the
@@ -92,19 +92,31 @@ def updateCamera (c : Camera) (inp : FloatArray) (dt : Float) : Camera × Bool :
   let moved := inp[1]! != 0 || inp[2]! != 0 || inp[3]! != 0 || inp[4]! != 0 || inp[5]! != 0
   (c', moved)
 
-def viewer (w h scale : Nat) : IO Unit := do
-  let s := cornell
+/-- Real-time viewer. With `maxFrames > 0` it runs that many frames on a fixed camera, prints fps
+with a render / readback / present breakdown, and quits (for measuring the viewer path, H11). -/
+def viewer (w h scale : Nat) (maxFrames : Nat := 0) (sceneName : String := "showcase") : IO Unit := do
+  -- `showcase` animates (orange ball); P pauses. While animating, C and Metal keep a
+  -- rolling 32-sample history instead of resetting every frame; Lean resets.
+  let animated := sceneName != "cornell"
+  let mut s := sceneNamed sceneName 0
+  let mut paused := false
+  let mut animT : Float := 0
   -- The window lives in the sdl-host helper (plain C, true main thread);
   -- this process only renders and pipes RGBA frames to it.
   let host ← Host.spawn w h scale "Lean path tracer"
-  metalInit (← kernelSrc) s.data w.toUInt32 h.toUInt32
+  -- Metal renders inside sdl-host, so its frames never cross the pipe (H11).
+  Host.metalInit host (← kernelSrc) s.data
   cInit s.data w.toUInt32 h.toUInt32
   IO.println "controls: drag mouse / arrows = look, WASD = move, Q/E = down/up, shift = fast"
-  IO.println "          1 = Metal, 2 = C, 3 = pure Lean, [ ] = spp per frame, R = reset, Esc = quit"
+  IO.println "          1 = Metal, 2 = C, 3 = pure Lean, [ ] = manual spp per frame, R = reset, Esc = quit"
+  IO.println "          Metal picks spp per frame automatically to hold ~60 fps; [ or ] switches to manual"
+  IO.println "          P = pause / resume animation (showcase scene)"
   let aspect := w.toFloat / h.toFloat
   let mut cam : Camera := {}
   let mut backend := Backend.metal
   let mut spp := 1
+  let mut autoSpp := true    -- Metal: adapt spp/frame to hold ~60 fps (more samples per frame = less early noise)
+  let mut samples := 0       -- samples per pixel accumulated since the last reset
   let mut accum := 0
   let mut seed : Nat := 1
   let mut leanSt := LeanCpu.new w h
@@ -112,6 +124,11 @@ def viewer (w h scale : Nat) : IO Unit := do
   let mut statT := last
   let mut statFrames := 0
   let mut inp := Host.zeroInput
+  let mut total := 0
+  let mut tRender : Nat := 0
+  let mut tRead : Nat := 0
+  let mut tPresent : Nat := 0
+  let tStart ← IO.monoNanosNow
   repeat
     let now ← IO.monoNanosNow
     let dt := (now - last).toFloat / 1e9
@@ -122,30 +139,84 @@ def viewer (w h scale : Nat) : IO Unit := do
     let newBackend := if b == 1 then some Backend.metal else if b == 2 then some .c
       else if b == 3 then some .lean else none
     let sppD := inp[7]!
+    if sppD != 0 then autoSpp := false
     spp := if sppD > 0 then min 64 (spp * 2) else if sppD < 0 then max 1 (spp / 2) else spp
-    if moved || inp[8]! > 0 || sppD != 0 || newBackend.isSome then accum := 0
-    if let some nb := newBackend then backend := nb
+    -- spp changes need no reset: the kernel weights the accumulator by sample count
+    if moved || inp[8]! > 0 || newBackend.isSome then
+      accum := 0
+      samples := 0
+    if inp[10]! > 0 then
+      paused := !paused
+      accum := 0
+      samples := 0
+    let animating := animated && !paused   -- timed runs animate too (fixed camera)
+    if animating then
+      animT := animT + dt
+      s := sceneNamed sceneName animT
+      if backend == .metal then Host.setScene host s.data
+      else if backend == .c then cSetScene s.data
+      else
+        accum := 0      -- Lean backend: no history cap, restart each frame
+        samples := 0
+    setHistory (if animating then 32 else 0)
+    if let some nb := newBackend then
+      backend := nb
+      if nb != .metal then spp := 1   -- CPU backends: manual, start cheap
+    -- Progressive firefly clamp: on for the first 256 samples (removes early white specks),
+    -- then off, so the leftover bias fades as ~256/samples and a still image converges
+    -- to the unbiased result. `pathtracer noise` measured clamp 2: specks at 4 spp
+    -- 0.72% -> 0.06%.
+    let clampMax : Float := if samples < 256 then 2 else 0
     let camBuf := cam.toBuffer aspect
-    let img ← match backend with
-    | .metal => do metalRender camBuf accum.toUInt32 seed.toUInt32 spp.toUInt32 maxDepth; readRGBA 1
-    | .c => do cRender camBuf accum.toUInt32 seed.toUInt32 spp.toUInt32 maxDepth; readRGBA 2
+    let t0 ← IO.monoNanosNow
+    if backend == .metal then
+      -- render + present happen in the host; counted as render time
+      inp ← Host.metalFrame host camBuf accum.toUInt32 seed.toUInt32 spp.toUInt32 maxDepth clampMax
+        (if animating then 32 else 0)
+    else if backend == .c then
+      cRender camBuf accum.toUInt32 seed.toUInt32 spp.toUInt32 maxDepth
+    let t1 ← IO.monoNanosNow
+    let img? ← match backend with
+    | .metal => pure none
+    | .c => some <$> readRGBA 2
     | .lean => do
       let (st, im) := leanSt.frame s camBuf w h accum seed spp
       leanSt := st
-      pure im
-    inp ← Host.present host img
+      pure (some im)
+    let t2 ← IO.monoNanosNow
+    if let some img := img? then
+      inp ← Host.present host img
+    let t3 ← IO.monoNanosNow
+    tRender := tRender + (t1 - t0)
+    tRead := tRead + (t2 - t1)
+    tPresent := tPresent + (t3 - t2)
+    total := total + 1
+    if maxFrames > 0 then
+      inp := Host.zeroInput   -- scripted run: fixed camera, ignore input
+      if total ≥ maxFrames then break
     if inp[0]! > 0 then break
     accum := accum + 1
+    samples := samples + spp
     seed := seed + 1
+    -- Adaptive spp (Metal): frame cost is ~linear in spp, so double while a frame takes
+    -- < 7 ms (doubling stays under ~16 ms = 60 fps) and halve above 16 ms.
+    if autoSpp && backend == .metal then
+      let ft := (t1 - t0).toFloat / 1e6
+      if ft < 7 && spp < 64 then spp := spp * 2
+      else if ft > 16 && spp > 1 then spp := spp / 2
     statFrames := statFrames + 1
     let el := (now - statT).toFloat / 1e9
     if el > 0.5 then
       let fps := statFrames.toFloat / el
       let ms := fps * (w * h * spp).toFloat / 1e6
-      Host.setTitle host s!"{backend.name} | {w}x{h} | {fps.round} fps | {ms.round} Msamples/s | {spp} spp/frame | {accum * spp} spp total"
+      Host.setTitle host s!"{backend.name} | {w}x{h} | {fps.round} fps | {ms.round} Msamples/s | {spp} spp/frame{if autoSpp && backend == .metal then " (auto)" else ""} | {samples} spp total"
       statT := now
       statFrames := 0
   Host.quit host
+  if maxFrames > 0 then
+    let secs := ((← IO.monoNanosNow) - tStart).toFloat / 1e9
+    let ms (t : Nat) := (t.toFloat / 1e6 / total.toFloat * 100).round / 100
+    IO.println s!"viewer {backend.name}: final {spp} spp/frame, {samples} samples, {total} frames, {(total.toFloat / secs * 10).round / 10} fps | per frame: render {ms tRender} ms, readback {ms tRead} ms, present {ms tPresent} ms"
 
 /-! ## Headless benchmark -/
 
@@ -200,7 +271,7 @@ def bench (w h : Nat) (secs : Float) (screens : Nat) (only : Option String := no
   let mut cms : Float := 0
   let mut lms : Float := 0
   if hasMetal then
-    let fps ← timeFrames secs fun i => metalRender camBuf i.toUInt32 (i + 1).toUInt32 1 maxDepth
+    let fps ← timeFrames secs fun i => metalRender camBuf i.toUInt32 (i + 1).toUInt32 1 maxDepth 0
     metal ← report "metal (GPU)" fps 1
   if want "c" then
     let fps ← timeFrames secs fun i => cRender camBuf i.toUInt32 (i + 1).toUInt32 1 maxDepth
@@ -216,7 +287,7 @@ def bench (w h : Nat) (secs : Float) (screens : Nat) (only : Option String := no
   if screens > 0 then
     -- converged screenshots from each backend, to check they agree
     if hasMetal then
-      metalRender camBuf 0 7 screens.toUInt32 maxDepth
+      metalRender camBuf 0 7 screens.toUInt32 maxDepth 0
       writePPM "shot_metal.ppm" w h (← readRGBA 1)
     cRender camBuf 0 7 screens.toUInt32 maxDepth
     writePPM "shot_c.ppm" w h (← readRGBA 2)
@@ -261,25 +332,141 @@ diffuse → mirror → light transport (the H9 counterexample) concentrates. -/
 def checkCameras : List (String × Camera) :=
   [("default", {}), ("mirror-floor", { px := 45, py := 62, pz := 125, yaw := -0.25, pitch := -0.75 })]
 
-/-- Fails with exit code 1 when any tile-mean difference exceeds `tol` levels. -/
-def check (w h spp : Nat) (tol : Float) : IO UInt32 := do
-  let s := cornell
-  metalInit (← kernelSrc) s.data w.toUInt32 h.toUInt32
-  cInit s.data w.toUInt32 h.toUInt32
+/-- Fails with exit code 1 when any tile-mean difference exceeds `tol` levels.
+Pass `skipMetal := true` (CLI `--no-metal`) to compare only C vs Lean, so `check` runs
+where no GPU is available (CI, sandbox). A failed Metal init also falls back to
+C-vs-Lean with a note. -/
+def check (w h spp : Nat) (tol : Float) (skipMetal : Bool := false) (useNee : Bool := true) : IO UInt32 := do
+  setNoNee (if useNee then 0 else 1)
+  setHistory 0
   let mut ok := true
-  for (name, cam) in checkCameras do
-    let camBuf := cam.toBuffer (w.toFloat / h.toFloat)
-    metalRender camBuf 0 7 spp.toUInt32 maxDepth
-    let m ← readRGBA 1
-    cRender camBuf 0 7 spp.toUInt32 maxDepth
-    let c ← readRGBA 2
-    let (_, l) := (LeanCpu.new w h).frame s camBuf w h 0 7 spp
-    for (pair, a, b) in [("metal-c", m, c), ("c-lean", c, l), ("metal-lean", m, l)] do
-      let (mse, tile) := compareRGBA w h a b
-      let pass := tile ≤ tol
-      ok := ok && pass
-      IO.println s!"{if pass then "PASS" else "FAIL"}  {name}  {pair}: mse {(mse*100).round/100}, max tile-mean diff {(tile*100).round/100} (tol {tol})"
+  let mut hasMetal := !skipMetal
+  -- both scenes; showcase at t = 0.7 so the moving ball is mid-orbit
+  for sceneName in ["cornell", "showcase"] do
+    let s := sceneNamed sceneName 0.7
+    if hasMetal then
+      try
+        metalInit (← kernelSrc) s.data w.toUInt32 h.toUInt32
+      catch _ =>
+        IO.println "note: no Metal device here; skipping the Metal backend"
+        hasMetal := false
+    cInit s.data w.toUInt32 h.toUInt32
+    for (camName, cam) in checkCameras do
+      let name := s!"{sceneName}/{camName}"
+      let camBuf := cam.toBuffer (w.toFloat / h.toFloat)
+      let mut m : ByteArray := ByteArray.empty
+      if hasMetal then
+        metalRender camBuf 0 7 spp.toUInt32 maxDepth 0
+        m := ← readRGBA 1
+      cRender camBuf 0 7 spp.toUInt32 maxDepth
+      let c ← readRGBA 2
+      let (_, l) := (LeanCpu.new w h).frame s camBuf w h 0 7 spp useNee
+      let pairs : List (String × ByteArray × ByteArray) :=
+        if hasMetal then [("metal-c", m, c), ("c-lean", c, l), ("metal-lean", m, l)]
+        else [("c-lean", c, l)]
+      for (pair, a, b) in pairs do
+        let (mse, tile) := compareRGBA w h a b
+        let pass := tile ≤ tol
+        ok := ok && pass
+        IO.println s!"{if pass then "PASS" else "FAIL"}  {name}  {pair}: mse {(mse*100).round/100}, max tile-mean diff {(tile*100).round/100} (tol {tol})"
   IO.println (if ok then "all backends agree" else "BACKENDS DISAGREE")
   return if ok then 0 else 1
 
+end PathTracer.App
+
+namespace PathTracer.App
+open PathTracer FFI
+
+/-! ## Noise harness: what early frames look like (viewer quality)
+
+Measures the displayed 8-bit image, the same thing the user sees. "Specks" are pixels
+more than 96 levels brighter than the converged reference in any channel: the white
+dots in early frames. -/
+
+/-- Fraction of pixels whose brightest channel exceeds the reference by more than 96 levels. -/
+def speckFraction (w h : Nat) (img ref : ByteArray) : Float := Id.run do
+  let mut n := 0
+  for i in [0:w*h] do
+    let mut hot := false
+    for c in [0:3] do
+      if (img[4*i+c]!).toNat > (ref[4*i+c]!).toNat + 96 then hot := true
+    if hot then n := n + 1
+  return n.toFloat / (w * h).toFloat
+
+/-- Signed mean difference in levels (img − ref): the bias a clamp introduces. -/
+def meanDiff (w h : Nat) (img ref : ByteArray) : Float := Id.run do
+  let mut d : Float := 0
+  for i in [0:w*h] do
+    for c in [0:3] do
+      d := d + (img[4*i+c]!).toNat.toFloat - (ref[4*i+c]!).toNat.toFloat
+  return d / (w * h * 3).toFloat
+
+def noise (w h : Nat) : IO Unit := do
+  let s := cornell
+  let camBuf := ({} : Camera).toBuffer (w.toFloat / h.toFloat)
+  metalInit (← kernelSrc) s.data w.toUInt32 h.toUInt32
+  -- converged, unbiased reference: 32 × 256 spp accumulated
+  for i in [0:32] do
+    metalRender camBuf i.toUInt32 (100000 + i).toUInt32 256 maxDepth 0
+  let ref ← readRGBA 1
+  let r2 (x : Float) := (x * 100).round / 100
+  IO.println s!"noise vs 8192-spp reference, {w}x{h} (rmse in 8-bit levels; specks = pixels >96 levels too bright)"
+  IO.println "clamp  spp  rmse    specks%   | bias@1024spp (mean, max tile)"
+  for clamp in [0.0, 8.0, 4.0, 2.0, 1.0] do
+    metalRender camBuf 0 777 1024 maxDepth clamp
+    let hi ← readRGBA 1
+    let bias := meanDiff w h hi ref
+    let (_, tile) := compareRGBA w h hi ref
+    for spp in [1, 4, 16, 64] do
+      metalRender camBuf 0 (spp * 31 + 5).toUInt32 spp.toUInt32 maxDepth clamp
+      let img ← readRGBA 1
+      let (mse, _) := compareRGBA w h img ref
+      IO.println s!"{clamp}  {spp}  {r2 mse.sqrt}  {r2 (100 * speckFraction w h img ref)}  | {r2 bias}, {r2 tile}"
+
+end PathTracer.App
+
+namespace PathTracer.App
+open PathTracer FFI
+
+/-- Equal-quality harness (H13, by codex worker w2): MSE vs a converged C reference for
+C and Lean, NEE on/off, spp 1..256, plus pure tracing time. CSV to stdout. -/
+def quality (w h : Nat) : IO Unit := do
+  let s := cornell
+  let camBuf := ({} : Camera).toBuffer (w.toFloat / h.toFloat)
+  cInit s.data w.toUInt32 h.toUInt32
+  setNoNee 0
+  IO.println s!"quality: reference C NEE-on {w}x{h} @ 4096 spp ..."
+  cRender camBuf 0 7 4096 maxDepth
+  let reference ← readRGBA 2
+  IO.println "backend,nee,spp,mse,seconds"
+  for backend in ["c", "lean"] do
+    for nee in [true, false] do
+      setNoNee (if nee then 0 else 1)
+      for spp in [1, 2, 4, 8, 16, 32, 64, 128, 256] do
+        let t0 ← IO.monoNanosNow
+        let img ← if backend == "c" then do
+            cRender camBuf 0 123 spp.toUInt32 maxDepth
+            readRGBA 2
+          else pure ((LeanCpu.new w h).frame s camBuf w h 0 123 spp nee).2
+        let t1 ← IO.monoNanosNow
+        let (mse, _) := compareRGBA w h img reference
+        IO.println s!"{backend},{if nee then 1 else 0},{spp},{(mse*1000).round/1000},{((t1 - t0).toFloat / 1e9 * 10000).round / 10000}"
+  setNoNee 0
+
+end PathTracer.App
+
+namespace PathTracer.App
+open PathTracer FFI
+/-- Offline Metal screenshot of a scene at time `t` (default camera). -/
+def shot (sceneName : String) (t : Float) (w h spp : Nat) (out : String) : IO Unit := do
+  let s := sceneNamed sceneName t
+  metalInit (← kernelSrc) s.data w.toUInt32 h.toUInt32
+  setHistory 0
+  let camBuf := ({} : Camera).toBuffer (w.toFloat / h.toFloat)
+  -- chunks of 64 spp: one huge dispatch trips the macOS GPU watchdog (partial black tiles)
+  let chunks := max 1 (spp / 64)
+  for i in [0:chunks] do
+    metalRender camBuf i.toUInt32 (1 + i).toUInt32 (min spp 64).toUInt32 maxDepth 0
+  writePPM out w h (← readRGBA 1)
+  IO.println s!"wrote {out} ({sceneName}, t={t}, {w}x{h}, {spp} spp)"
 end PathTracer.App

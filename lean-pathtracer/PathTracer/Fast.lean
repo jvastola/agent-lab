@@ -71,29 +71,40 @@ where
     else bestK
   termination_by s.count - k
 
-/-- Add a finished path's radiance into the image. -/
-@[inline] def finish (img : FloatArray) (i : Nat) (lr lg lb : Float) : FloatArray :=
+/-- Add a finished path's radiance into the image. `i` is a `USize` so the
+per-sample index math (`+1/+2/+3`) is machine-word arithmetic; the `.toNat`
+conversions happen only at the array boundary, where access was already
+runtime-checked (`!`/`set!`). -/
+@[inline] def finish (img : FloatArray) (i : USize) (lr lg lb : Float) : FloatArray :=
   -- read everything first so `img` stays uniquely referenced and the sets happen in place
-  let r := img[i]!
-  let g := img[i+1]!
-  let b := img[i+2]!
-  img |>.set! i (r + lr) |>.set! (i+1) (g + lg) |>.set! (i+2) (b + lb)
+  let r := img[i.toNat]!
+  let g := img[(i + 1).toNat]!
+  let b := img[(i + 2).toNat]!
+  img |>.set! i.toNat (r + lr) |>.set! (i + 1).toNat (g + lg) |>.set! (i + 2).toNat (b + lb)
 
-/-- Index of the first primitive with nonzero emission, or `s.count` if none. -/
-def findLight (s : Scene) : Nat := go 0
+/-- Number of lights: scenes list their emitters (disks) first, so this is the length of
+the emissive prefix. NEE picks one of them uniformly; `0` disables NEE. -/
+def countLights (s : Scene) : Nat := go 0
 where
   go (k : Nat) : Nat :=
     if h : k < s.count then
-      if s.get ⟨k, h⟩ 16 != 0 || s.get ⟨k, h⟩ 17 != 0 || s.get ⟨k, h⟩ 18 != 0 then k
-      else go (k + 1)
+      if s.get ⟨k, h⟩ 16 != 0 || s.get ⟨k, h⟩ 17 != 0 || s.get ⟨k, h⟩ 18 != 0 then go (k + 1)
+      else k
     else s.count
   termination_by s.count - k
 
-/-- Next-event estimation: sample the disk light `li` explicitly from the offset
-origin (`b1`, `b2` feed the light UV), adding `T · emit · cs·cl·pir2/d²` when the
-shadow ray is clear. `pir2 = πR²` is the reciprocal of the uniform-point pdf. -/
-@[inline] def nee (s : Scene) (li : Fin s.count) (pir2 : Float)
-    (ox oy oz nx ny nz tr tg tb lr lg lb : Float) (b1 b2 : UInt32) : Float × Float × Float :=
+/-- Next-event estimation weight: sample the disk light `li` explicitly from the
+offset origin (`b1`, `b2` feed the light UV) and return the scalar weight
+`cs·cl·pir2/(π·d²)` when the shadow ray is clear, else `0`. `pir2 = πR²` is the
+reciprocal of the uniform-point pdf.
+
+Returns a single unboxed `Float` (no tuple/structure is allocated in the bounce
+loop); the caller folds `T · emit · g` into its running radiance. Throughput
+carries albedo, not albedo/π (the cosine-weighted BSDF pdf absorbs the BRDF's
+1/π), so with the uniform-point pdf 1/πR² the surviving weight is
+`cs·cl·R²/d² = cs·cl·pir2/(π·d²)`. -/
+@[inline] def neeWeight (s : Scene) (li : Fin s.count)
+    (ox oy oz nx ny nz : Float) (b1 b2 : UInt32) : Float :=
   let rad := s.get li 2
   let rr := rad * Float.sqrt (toUnit b1)
   let ph := twoPi * toUnit b2
@@ -133,21 +144,17 @@ shadow ray is clear. `pir2 = πR²` is the reciprocal of the uniform-point pdf. 
         let st := isect s ⟨sk, hh⟩ ox oy oz (wx / dist) (wy / dist) (wz / dist)
         st == 0 || st >= dist - offset
       else true
-    if vis then
-      -- Throughput carries albedo, not albedo/π (the cosine-weighted BSDF pdf
-      -- absorbs the BRDF's 1/π); with the uniform-point pdf 1/πR² the weight
-      -- is cs·cl·R²/d² = cs·cl·pir2/(π·d²).
-      let g := cs * cl / d2 * pir2 / pi
-      (lr + tr * s.get li 16 * g, lg + tg * s.get li 17 * g, lb + tb * s.get li 18 * g)
-    else (lr, lg, lb)
-  else (lr, lg, lb)
+    -- area pdf 1/(πR²) and the BRDF's 1/π: weight = cs·cl·R²/d²
+    if vis then cs * cl / d2 * rad * rad else 0
+  else 0
 
 /-- One path. Throughput `t*`, radiance `l*`. The result is added into `img[i..i+2]`.
-`light`/`pir2` drive next-event estimation (`s.count` disables it); `spec` is true
+`nl` lights (the scene's first `nl` primitives) drive next-event estimation (`0` disables
+it); `spec` is true
 when BSDF light-hits still count (camera ray or post-mirror), so direct light is
 never double-counted. -/
-def radiance (s : Scene) (img : FloatArray) (i : Nat) (rng : UInt32) (depth : Nat)
-    (light : Nat) (pir2 : Float) (spec : Bool)
+def radiance (s : Scene) (img : FloatArray) (i : USize) (rng : UInt32) (depth : Nat)
+    (nl : Nat) (spec : Bool)
     (ox oy oz dx dy dz tr tg tb lr lg lb : Float) : FloatArray :=
   match depth with
   | 0 => finish img i lr lg lb
@@ -181,7 +188,7 @@ def radiance (s : Scene) (img : FloatArray) (i : Nat) (rng : UInt32) (depth : Na
       let oz := pz + nz * offset
       if s.get k 1 == 1 then
         let dn := 2 * (dx * nx + dy * ny + dz * nz)
-        radiance s img i rng depth light pir2 (Transport.countNextHit .mirror) ox oy oz (dx - dn * nx) (dy - dn * ny) (dz - dn * nz)
+        radiance s img i rng depth nl (Transport.countNextHit (decide (0 < nl)) .mirror) ox oy oz (dx - dn * nx) (dy - dn * ny) (dz - dn * nz)
           tr tg tb lr lg lb
       else
         -- cosine-weighted hemisphere around n
@@ -189,12 +196,24 @@ def radiance (s : Scene) (img : FloatArray) (i : Nat) (rng : UInt32) (depth : Na
         let r2 := pcg r1
         let b1 := pcg r2
         let b2 := pcg b1
-        -- explicit light sample; lockstep RNG in every backend (see NEE_DESIGN.md)
-        let (lr, lg, lb) :=
-          if h : light < s.count then
-            if s.get k 16 != 0 || s.get k 17 != 0 || s.get k 18 != 0 then (lr, lg, lb)
-            else nee s ⟨light, h⟩ pir2 ox oy oz nx ny nz tr tg tb lr lg lb b1 b2
-          else (lr, lg, lb)
+        let b3 := pcg b2
+        -- pick one of the `nl` lights uniformly (weight × nl); clamp guards float rounding
+        let li := min (toUnit b3 * nl.toFloat).toUInt32.toNat (nl - 1)
+        -- explicit light sample; lockstep RNG in every backend (see NEE_DESIGN.md).
+        -- single-`Float` steps only: `neeWeight` returns the scalar weight (no
+        -- tuple allocation in the bounce loop) and each channel folds
+        -- `T · emit · g` separately.
+        let g : Float :=
+          if h : 0 < nl ∧ li < s.count then
+            if s.get k 16 != 0 || s.get k 17 != 0 || s.get k 18 != 0 then 0
+            else neeWeight s ⟨li, h.2⟩ ox oy oz nx ny nz b1 b2 * nl.toFloat
+          else 0
+        let er : Float := if h : li < s.count then s.get ⟨li, h⟩ 16 else 0
+        let eg : Float := if h : li < s.count then s.get ⟨li, h⟩ 17 else 0
+        let eb : Float := if h : li < s.count then s.get ⟨li, h⟩ 18 else 0
+        let lr := lr + tr * er * g
+        let lg := lg + tg * eg * g
+        let lb := lb + tb * eb * g
         let phi := twoPi * toUnit r1
         let u2 := toUnit r2
         let sq := Float.sqrt u2
@@ -214,7 +233,7 @@ def radiance (s : Scene) (img : FloatArray) (i : Nat) (rng : UInt32) (depth : Na
         let a := Float.cos phi * sq
         let b := Float.sin phi * sq
         let c := Float.sqrt (one - u2)
-        radiance s img i b2 depth light pir2 (Transport.countNextHit .diffuse) ox oy oz
+        radiance s img i b3 depth nl (Transport.countNextHit (decide (0 < nl)) .diffuse) ox oy oz
           (a * ux + b * vx + c * nx) (a * uy + b * vy + c * ny) (a * uz + b * vz + c * nz)
           tr tg tb lr lg lb
     else finish img i lr lg lb
@@ -225,7 +244,7 @@ def maxDepth : Nat := 5
 /-- Trace `spp` samples for every pixel in rows `[y0, y1)`, adding into `img`
 (3 floats per pixel, band-local indexing). -/
 def renderBand (s : Scene) (cam : FloatArray) (w h y0 y1 seed spp : Nat)
-    (img : FloatArray) : FloatArray :=
+    (img : FloatArray) (useNee : Bool := true) : FloatArray :=
   let cpx := cam[0]!
   let cpy := cam[1]!
   let cpz := cam[2]!
@@ -245,11 +264,11 @@ def renderBand (s : Scene) (cam : FloatArray) (w h y0 y1 seed spp : Nat)
   -- recomputed `seed.toUInt32`, `w.toFloat`/`h.toFloat` and `j / spp`, `p % w`,
   -- `p / w`, `j % spp` (Nat div/mod via GMP) on every sample. The counters
   -- below advance incrementally instead, so each sample is pure UInt32/Float
-  -- work plus Nat adds/compares on machine-word-sized values.
+  -- work plus small-Nat loop compares; the band-local float index `i` is a
+  -- `USize`, and scene loads go through `Scene.get`, which indexes with `USize`.
   let seed32 : UInt32 := seed.toUInt32
-  -- NEE setup, once per band: light index + πR² (reciprocal point-pdf)
-  let light := findLight s
-  let pir2 := if h : light < s.count then pi * s.get ⟨light, h⟩ 2 * s.get ⟨light, h⟩ 2 else 0
+  -- NEE setup, once per band: number of lights (`useNee = false` → 0 disables NEE)
+  let nl := if useNee then countLights s else 0
   let wf : Float := w.toFloat
   let hf : Float := h.toFloat
   -- `j` counts samples; `k` the sample within the pixel; `x`/`y` the pixel;
@@ -257,7 +276,7 @@ def renderBand (s : Scene) (cam : FloatArray) (w h y0 y1 seed spp : Nat)
   -- `i = 3 * p` the band-local float index.
   -- `kf`/`xf`/`yf` mirror `k`/`x`/`y` as `UInt32`/`Float` so no `Nat → Float`
   -- conversion (GMP bignum work) happens per sample; they advance incrementally.
-  let rec loop (j k x y : Nat) (ywx : UInt32) (kf : UInt32) (xf yf : Float) (i : Nat)
+  let rec loop (j k x y : Nat) (ywx : UInt32) (kf : UInt32) (xf yf : Float) (i : USize)
       (img : FloatArray) : FloatArray :=
     if j < n then
       let rng := pcg (ywx ^^^ pcg (seed32 + kf * 7919))
@@ -269,7 +288,7 @@ def renderBand (s : Scene) (cam : FloatArray) (w h y0 y1 seed spp : Nat)
       let dy := fy + sx * ry + sy * uy
       let dz := fz + sx * rz + sy * uz
       let il := one / Float.sqrt (dx * dx + dy * dy + dz * dz)
-      let img := radiance s img i r2 maxDepth light pir2 (Transport.countNextHit .camera) cpx cpy cpz (dx * il) (dy * il) (dz * il)
+      let img := radiance s img i r2 maxDepth nl (Transport.countNextHit (decide (0 < nl)) .camera) cpx cpy cpz (dx * il) (dy * il) (dz * il)
         1 1 1 0 0 0
       let k := k + 1
       if k < spp then loop (j + 1) k x y ywx (kf + 1) xf yf i img

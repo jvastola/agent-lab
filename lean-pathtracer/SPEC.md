@@ -312,3 +312,41 @@ comparator, not the ratio.
 - Assumption made explicit (§10 family): emitters have zero albedo (`col = 0`), so
   paths terminate at lights; an emissive diffuse surface with albedo > 0 would
   need NEE-from-emitter handling, which the model does not cover.
+
+## Update (2026-11-29, round 3: viewer path, noise, worker merge)
+
+| # | Hypothesis | Test | Result |
+|---|---|---|---|
+| H3 | Lean within 2x of C | `bench 640 360 3 0 lean` vs `c`, quiet machine, 2 rounds | **CONFIRMED** after merging w1 (allocation-free NEE, USize scene indexing): Lean 3.3–3.6 vs C 6.2–6.4 Msamples/s (~1.8x) |
+| H11 | Piping Metal frames to `sdl-host` caps the viewer well below `bench` | `pathtracer view --frames N` (per-stage timing) | **CONFIRMED**: 110 fps; present 5.6 ms of an 9 ms frame. Fix: Metal renders inside `sdl-host` (shared `native/metal_backend.m`), only the camera crosses the pipe → **171 fps** (host: render 3.6 ms + present 1.6 ms) |
+| H13 | Equal-quality speedup of NEE | w2 `quality` harness, MSE ≈ k/spp fit | NEE variance −20x per sample at 1.7–1.8x cost per sample ⇒ **~11x** equal-MSE (C), 8–12x (Lean) |
+| H27 | The NEE-on vs NEE-off mean gap (2.7 levels) is the depth cap, not an estimator bug | Converged means, C, 8192 spp: on d5 / off d5 / off d6 | **CONFIRMED**: 146.48 / 143.75 / **146.88**. NEE at depth d reaches one bounce further (≈ off at d+1); residual 0.4 = mirror-terminated paths |
+| H28 | The fixed depth-5 cap visibly darkens the image vs infinite bounces | Same probe: off d5 → d6 → d7 | **CONFIRMED (trend)**: 143.75 → 146.88 → 148.66, still rising. Russian roulette is needed for *correctness*, not only speed |
+| H29 | Early-frame white specks at 1 spp are fireflies | `pathtracer noise`: specks vs clamp level | **REFUTED at 1 spp**: clamp barely helps (0.85% → 0.71%); it is plain variance. Clamp helps from 4 spp (clamp 2: 0.72% → 0.06%), bias −2.0 mean / 6.0 max-tile levels at 1024 spp |
+| H30 | More samples per frame beat clamping for early-frame quality | `noise`: rmse vs spp | **CONFIRMED**: rmse 35 / 20 / 14 / 8 at 1 / 4 / 16 / 64 spp. Viewer now adapts spp/frame to ~60 fps (2–4 spp) and clamps at 2 only for the first 256 samples (bias fades ~256/N; still converges) |
+
+- `Transport` now carries the NEE mode: `exactly_once (nee) (v)` is proven for NEE on **and** off,
+  and every backend implements `--no-nee` as `countNextHit false .diffuse = true`. `check --no-nee`
+  passes on Metal, C and Lean (worst tile 0.43).
+- `check --no-metal` (w3) runs where no GPU exists.
+- Worker reports: `reports/2026-11-29-w{1,2,3}-*.md`.
+
+## Update (2026-11-29, round 4: showcase scene, multiple lights, animation)
+
+- **Showcase scene** (`Scene.showcase t`, default in the viewer): 3 colored disk lights, 6 spheres,
+  one orbiting and bouncing (a Lean function of time). `--scene cornell` keeps the original.
+- **Multi-light NEE** in all three backends: lights are the scene's emissive prefix; NEE picks one
+  uniformly with a third random number (weight × nLights). `Transport.exactly_once` is unaffected
+  (it is per vertex type, not per light).
+- **Lights-first by construction**: `Scene.ofRows` reorders emitters to the front
+  (`lightsFirst_length` proves no primitive is lost). Found because `cornell` (light at index 6)
+  silently ran with NEE off under the new rule, which `check` passed but the MSE (0.40 vs 0.12) exposed.
+- **RNG**: all backends now use `toUnit x = (x >> 8) · 2⁻²⁴` (P5/H17): exact in float32, never 1.0.
+- **Animation**: the viewer sends the moved scene each frame (`S` message); C and Metal keep a
+  rolling 32-sample history (accumulator rescaled) instead of resetting; P pauses.
+  Viewer: 87 fps animated showcase vs 88 fps static cornell (2 adaptive spp/frame).
+- **GPU watchdog**: a single 2048-spp dispatch at 960×540 left black tiles; `shot` renders in
+  64-spp chunks.
+- `check` now covers both scenes × 2 cameras × 3 backends: all PASS, worst tile 0.22.
+- **H31 (world-space cache) parked**: its premise (static scene) no longer holds with moving
+  objects; revisit with a fading cache for indirect light after ReSTIR (direct light).

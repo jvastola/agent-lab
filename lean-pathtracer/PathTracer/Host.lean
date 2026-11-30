@@ -42,11 +42,11 @@ def parseNum (s : String) : Float :=
 
 /-- The 10-float input snapshot, mirroring `FFI.poll`'s layout. -/
 def zeroInput : FloatArray :=
-  FloatArray.mk (Array.replicate 10 0)
+  FloatArray.mk (Array.replicate 11 0)
 
 def parseInput (line : String) : FloatArray :=
   let nums := (line.splitOn " ").map parseNum
-  FloatArray.mk ((Array.range 10).map fun i => nums[i]?.getD 0)
+  FloatArray.mk ((Array.range 11).map fun i => nums[i]?.getD 0)
 
 /-- The directory holding this executable (`.lake/build/bin`), found via `IO.appPath`
 so the viewer works no matter which directory it is launched from. -/
@@ -80,6 +80,49 @@ def present (s : Session) (img : ByteArray) : IO FloatArray := do
   writeAll s.stdin msg
   s.stdin.flush   -- Lean handles are buffered: without this the frame never leaves and both sides deadlock
   return parseInput (← readLine s.stdout)
+
+/-- Little-endian encoders for the binary messages. -/
+def pushU32 (b : ByteArray) (x : UInt32) : ByteArray :=
+  b.push x.toUInt8 |>.push (x >>> 8).toUInt8 |>.push (x >>> 16).toUInt8 |>.push (x >>> 24).toUInt8
+
+def pushF32 (b : ByteArray) (x : Float) : ByteArray := pushU32 b x.toFloat32.toBits
+
+/-- Initialize the host's in-process Metal backend (kernel source + scene, once). -/
+def metalInit (s : Session) (src : String) (scene : FloatArray) : IO Unit := do
+  let bs := src.toUTF8
+  let mut msg := pushU32 (ByteArray.empty.push 'I'.toNat.toUInt8) bs.size.toUInt32
+  msg := msg ++ bs
+  msg := pushU32 msg (scene.size / 20).toUInt32
+  for x in scene do
+    msg := pushF32 msg x
+  writeAll s.stdin msg
+  s.stdin.flush
+  let reply ← readLine s.stdout
+  unless reply == "ok" do
+    throw (IO.userError s!"sdl-host Metal init failed: {reply}")
+
+/-- Render one Metal frame inside the host and present it. Only the camera (72 bytes)
+crosses the pipe; the host replies with the next input snapshot. -/
+def metalFrame (s : Session) (cam : FloatArray) (accum seed spp depth : UInt32) (clampMax : Float := 0)
+    (history : Float := 0) : IO FloatArray := do
+  let mut msg := ByteArray.empty.push 'M'.toNat.toUInt8
+  for i in [0:14] do
+    msg := pushF32 msg cam[i]!
+  for x in [accum, seed, spp, depth] do
+    msg := pushU32 msg x
+  msg := pushF32 msg clampMax
+  msg := pushF32 msg history
+  writeAll s.stdin msg
+  s.stdin.flush
+  return parseInput (← readLine s.stdout)
+
+/-- Replace the host's Metal scene (animation; no reply). -/
+def setScene (s : Session) (scene : FloatArray) : IO Unit := do
+  let mut msg := pushU32 (ByteArray.empty.push 'S'.toNat.toUInt8) (scene.size / 20).toUInt32
+  for x in scene do
+    msg := pushF32 msg x
+  writeAll s.stdin msg
+  s.stdin.flush
 
 /-- Retitle the window (no reply). -/
 def setTitle (s : Session) (t : String) : IO Unit := do

@@ -22,20 +22,22 @@ namespace PathTracer.Transport
 inductive Vertex | camera | diffuse | mirror
 deriving DecidableEq, Repr
 
-/-- Does NEE sample the light from this vertex? -/
-def neeAt : Vertex → Bool
-  | .diffuse => true
+/-- Does NEE sample the light from this vertex? `nee` is the renderer mode: with NEE
+disabled (`--no-nee`, or a scene without a light) nothing is sampled explicitly. -/
+def neeAt (nee : Bool) : Vertex → Bool
+  | .diffuse => nee
   | _ => false
 
 /-- Should emission on the *next* BSDF hit be counted? (the kernels' `spec` flag) -/
-def countNextHit : Vertex → Bool
-  | .diffuse => false
+def countNextHit (nee : Bool) : Vertex → Bool
+  | .diffuse => !nee
   | .camera | .mirror => true
 
-/-- Exactly-once: from every vertex, the light connection is counted by exactly one
-estimator. Checked by `decide` over all vertex kinds. -/
-theorem exactly_once (v : Vertex) : (countNextHit v).toNat + (neeAt v).toNat = 1 := by
-  cases v <;> decide
+/-- Exactly-once: in either mode, from every vertex, the light connection is counted by
+exactly one estimator. Checked by `decide` over all modes and vertex kinds. -/
+theorem exactly_once (nee : Bool) (v : Vertex) :
+    (countNextHit nee v).toNat + (neeAt nee v).toNat = 1 := by
+  cases nee <;> cases v <;> decide
 
 /-! ## Minimized counterexample: the bug found in the C and Metal kernels (2026-11-29)
 
@@ -51,7 +53,7 @@ def buggyCountNextHit (prev : Bool) : Vertex → Bool
 the mirror from a diffuse surface is counted **zero** times, which biases the image (the
 mirror ball's caustic disappears). -/
 theorem buggy_drops_light :
-    (buggyCountNextHit (countNextHit .diffuse) .mirror).toNat + (neeAt .mirror).toNat = 0 := by
+    (buggyCountNextHit (countNextHit true .diffuse) .mirror).toNat + (neeAt true .mirror).toNat = 0 := by
   decide
 
 end PathTracer.Transport

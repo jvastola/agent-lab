@@ -11,7 +11,8 @@ static inline uint pcg(uint s) {
   uint w = ((st >> ((st >> 28u) + 4u)) ^ st) * 277803737u;
   return (w >> 22u) ^ w;
 }
-static inline float toUnit(uint x) { return float(x) * (1.0f / 4294967296.0f); }
+// 24 random bits: exact in float32 and always < 1 (the 32-bit form rounds 128 values up to 1.0)
+static inline float toUnit(uint x) { return float(x >> 8u) * (1.0f / 16777216.0f); }
 
 static inline float isect(constant Prim& p, float3 o, float3 d) {
   const float eps = 1e-3f;
@@ -52,8 +53,7 @@ kernel void trace(constant Prim* scene [[buffer(0)]],
     float3 o = cam.pos.xyz;
     float3 d = normalize(cam.fwd.xyz + sx * cam.right.xyz + sy * cam.up.xyz);
     float3 T = 1.0f, L = 0.0f; bool spec = true;
-    float pir2 = u.p0;
-    int light = (int)u.light;
+    uint nl = u.light;   // number of lights (the scene lists them first); 0 = NEE off
     for (uint depth = 0; depth < u.maxDepth; ++depth) {
       float best = 1e30f; int bk = -1;
       for (uint k = 0; k < u.count; ++k) {
@@ -74,11 +74,11 @@ kernel void trace(constant Prim* scene [[buffer(0)]],
         spec = true;  // NEE can't sample light through a mirror, so the next BSDF hit must count
       } else {
         uint a1 = pcg(rng), a2 = pcg(a1);
-        uint b1 = pcg(a2), b2 = pcg(b1); rng = b2;
-        spec = false;
-        if (light >= 0 && light < (int)u.count &&
-            p.emit.x == 0.0f && p.emit.y == 0.0f && p.emit.z == 0.0f) {
-          constant Prim& q = scene[light];
+        uint b1 = pcg(a2), b2 = pcg(b1), b3 = pcg(b2); rng = b3;
+        spec = nl == 0;  // Transport.countNextHit nee .diffuse = !nee
+        if (nl > 0 && p.emit.x == 0.0f && p.emit.y == 0.0f && p.emit.z == 0.0f) {
+          uint li = min(uint(toUnit(b3) * float(nl)), nl - 1);
+          constant Prim& q = scene[li];
           float rr = q.a.z * sqrt(toUnit(b1));
           float ph = 6.2831853f * toUnit(b2);
           float3 axv = fabs(q.n.x) > 0.1f ? float3(0, 1, 0) : float3(1, 0, 0);
@@ -98,7 +98,8 @@ kernel void trace(constant Prim* scene [[buffer(0)]],
             }
             if (!shit || sbest >= dist - 1e-3f) {
               // /pi: throughput holds albedo, the diffuse BRDF's 1/pi survives the pdf reciprocal
-              L += T * q.emit.xyz * (cs * (-cn) / d2 * pir2 / 3.14159265f);
+              // area pdf 1/(pi R^2), BRDF 1/pi, light chosen with prob 1/nl
+              L += T * q.emit.xyz * (cs * (-cn) / d2 * q.a.z * q.a.z * float(nl));
             }
           }
         }
@@ -109,9 +110,16 @@ kernel void trace(constant Prim* scene [[buffer(0)]],
         d = normalize(cos(phi) * sq * uu + sin(phi) * sq * vv + sqrt(1.0f - u2) * n);
       }
     }
+    // Viewer-only firefly clamp (u.p1 > 0): caps one sample's brightness. Biased (dims
+    // caustics), so bench/check pass 0 and stay unbiased.
+    if (u.p1 > 0.0f) { float m = max(L.x, max(L.y, L.z)); if (m > u.p1) L *= u.p1 / m; }
     sum += L;
   }
-  float4 acc = (u.accum == 0 ? float4(0) : accum[pix]) + float4(sum, float(u.spp));
+  // History cap (u.p0 > 0, animation): old samples are rescaled to weigh at most p0 samples,
+  // a rolling window instead of a full reset when objects move. 0 = unlimited (exact average).
+  float4 old = u.accum == 0 ? float4(0) : accum[pix];
+  if (u.p0 > 0.0f && old.w > u.p0) old *= u.p0 / old.w;
+  float4 acc = old + float4(sum, float(u.spp));
   accum[pix] = acc;
   float3 c = sqrt(clamp(acc.xyz / acc.w, 0.0f, 1.0f)) * 255.0f + 0.5f;
   out[pix] = uint(c.x) | (uint(c.y) << 8) | (uint(c.z) << 16) | 0xFF000000u;

@@ -26,12 +26,41 @@ theorem Scene.idx_lt (s : Scene) (k : Fin s.count) (j : Fin stride) :
     k.val * stride + j.val < s.data.size := by
   have := k.isLt; have := j.isLt; rw [s.hsize]; simp only [stride] at *; omega
 
-/-- Field `j` of primitive `k`. Bounds-check free, justified by `idx_lt`. -/
+/-- Field `j` of primitive `k`. Bounds-check free, justified by `idx_lt`.
+
+The index is computed with `USize` (machine-word mul/add, no `Nat` boxing
+traffic) and read through the `USize` `GetElem` instance, which compiles to a
+raw array load. The proof shows the wrapped index still lands in bounds:
+`(k*20+j) % 2^bits \le k*20+j < size`, so no overflow assumption is needed. -/
 @[inline] def Scene.get (s : Scene) (k : Fin s.count) (j : Fin stride) : Float :=
-  s.data[k.val * stride + j.val]'(s.idx_lt k j)
+  let idx : USize := k.val.toUSize * stride.toUSize + j.val.toUSize
+  s.data[idx]'(by
+    have h1 := s.idx_lt k j
+    have h2 : idx.toNat = (k.val * stride + j.val) % 2 ^ System.Platform.numBits := by
+      simp [idx, Nat.toUSize, USize.toNat_add, USize.toNat_mul, stride]
+    rw [h2]
+    exact Nat.lt_of_le_of_lt (Nat.mod_le _ _) h1)
+
+/-- A row emits light (nonzero emission channel). -/
+def isEmitter (r : Vector Float stride) : Bool := r[16] != 0 || r[17] != 0 || r[18] != 0
+
+/-- Lights-first order: every emitter before every non-emitter (stable). NEE samples the
+emissive prefix, and after a diffuse bounce BSDF light hits are not counted, so an emitter
+outside the prefix would silently vanish from the image. -/
+def lightsFirst (rows : List (Vector Float stride)) : List (Vector Float stride) :=
+  rows.filter isEmitter ++ rows.filter (fun r => !isEmitter r)
+
+/-- Reordering keeps every primitive (a permutation), so no geometry is lost. -/
+theorem lightsFirst_length (rows : List (Vector Float stride)) :
+    (lightsFirst rows).length = rows.length := by
+  simp only [lightsFirst, List.length_append]
+  induction rows with
+  | nil => rfl
+  | cons r rs ih => cases h : isEmitter r <;> simp [h] <;> omega
 
 /-- Build a scene from per-primitive rows, proving the size invariant once. -/
-def Scene.ofRows (rows : List (Vector Float stride)) : Scene :=
+def Scene.ofRows (rows' : List (Vector Float stride)) : Scene :=
+  let rows := lightsFirst rows'
   let data := rows.foldl (fun acc r => r.toArray.foldl (·.push ·) acc) FloatArray.empty
   if h : data.size = rows.length * stride then ⟨data, rows.length, h⟩
   else ⟨FloatArray.empty, 0, rfl⟩   -- unreachable; keeps `ofRows` total
@@ -50,18 +79,48 @@ private def disk (c n : Float × Float × Float) (r : Float) (emit : Float × Fl
   #v[2, 0, r, 0, c.1, c.2.1, c.2.2, 0, n.1, n.2.1, n.2.2, 0, 0, 0, 0, 0,
      emit.1, emit.2.1, emit.2.2, 0]
 
-/-- Cornell-style box: x ∈ [0,100], y ∈ [0,80], z ∈ [0,170]. -/
+/-- Cornell-style box: x ∈ [0,100], y ∈ [0,80], z ∈ [0,170]. Lights come first (NEE samples
+the emissive prefix; see `Fast.countLights`). -/
 def cornell : Scene := Scene.ofRows [
+  disk (50, 79.95, 80) (0, -1, 0) 22 (12, 12, 12), -- area light
   plane (1, 0, 0) 0 (0.75, 0.25, 0.25),          -- left, red
   plane (-1, 0, 0) (-100) (0.25, 0.25, 0.75),    -- right, blue
   plane (0, 0, 1) 0 (0.75, 0.75, 0.75),          -- back
   plane (0, 0, -1) (-170) (0.1, 0.1, 0.1),       -- front
   plane (0, 1, 0) 0 (0.75, 0.75, 0.75),          -- floor
   plane (0, -1, 0) (-80) (0.75, 0.75, 0.75),     -- ceiling
-  disk (50, 79.95, 80) (0, -1, 0) 22 (12, 12, 12), -- area light
   sphere (30, 16, 60) 16 (0.95, 0.95, 0.95) (0, 0, 0) (mirror := true),
   sphere (72, 14, 95) 14 (0.75, 0.75, 0.75) (0, 0, 0)
 ]
+
+/-- Showcase scene at time `t` (seconds): three colored ceiling lights and six spheres,
+one of which (orange) orbits the room and bounces. Same box as `cornell`. -/
+def showcase (t : Float := 0) : Scene :=
+  let orbit := 0.6 * t
+  let bx := 50 + 20 * Float.cos orbit
+  let bz := 82 + 20 * Float.sin orbit
+  let by_ := 7 + 9 * Float.abs (Float.sin (2.2 * t))
+  Scene.ofRows [
+    disk (28, 79.95, 55) (0, -1, 0) 9 (14, 10, 6),     -- warm light
+    disk (72, 79.95, 55) (0, -1, 0) 9 (6, 9, 15),      -- cool light
+    disk (50, 79.95, 100) (0, -1, 0) 5 (28, 28, 28),   -- small bright white light
+    plane (1, 0, 0) 0 (0.75, 0.25, 0.25),              -- left, red
+    plane (-1, 0, 0) (-100) (0.25, 0.25, 0.75),        -- right, blue
+    plane (0, 0, 1) 0 (0.75, 0.75, 0.75),              -- back
+    plane (0, 0, -1) (-170) (0.1, 0.1, 0.1),           -- front
+    plane (0, 1, 0) 0 (0.75, 0.75, 0.75),              -- floor
+    plane (0, -1, 0) (-80) (0.75, 0.75, 0.75),         -- ceiling
+    sphere (25, 13, 45) 13 (0.95, 0.95, 0.95) (0, 0, 0) (mirror := true),
+    sphere (76, 10, 42) 10 (0.25, 0.75, 0.3) (0, 0, 0),   -- green
+    sphere (88, 9, 90) 9 (0.8, 0.8, 0.8) (0, 0, 0),       -- white
+    sphere (12, 6, 88) 6 (0.85, 0.75, 0.2) (0, 0, 0),     -- yellow
+    sphere (52, 5, 40) 5 (0.55, 0.3, 0.75) (0, 0, 0),     -- purple
+    sphere (bx, by_, bz) 7 (0.9, 0.45, 0.1) (0, 0, 0)     -- orange, moving
+  ]
+
+/-- Scenes by name (CLI `--scene`). -/
+def sceneNamed (name : String) (t : Float := 0) : Scene :=
+  if name == "cornell" then cornell else showcase t
 
 /-! ## Camera -/
 
@@ -97,10 +156,13 @@ def Camera.toBuffer (c : Camera) (aspect : Float) : FloatArray :=
   let w := ((st >>> ((st >>> 28) + 4)) ^^^ st) * 277803737
   (w >>> 22) ^^^ w
 
-/-- `2⁻³²`. Float literals are top-level constants so they are computed once:
+/-- `2⁻²⁴`. Float literals are top-level constants so they are computed once:
 inside recursive functions Lean would otherwise rebuild them (bignum math) on every call. -/
-def inv2pow32 : Float := 1.0 / 4294967296.0
+def inv2pow24 : Float := 1.0 / 16777216.0
 
-@[inline] def toUnit (x : UInt32) : Float := x.toFloat * inv2pow32
+/-- Uniform in [0,1) from the top 24 bits: exact in float32 as well, so every backend
+draws identical values and the C/Metal float32 version can never round up to 1.0
+(the old `x · 2⁻³²` form did for 128 inputs; RESEARCH.md P5/H17). -/
+@[inline] def toUnit (x : UInt32) : Float := (x >>> 8).toFloat * inv2pow24
 
 end PathTracer

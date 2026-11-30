@@ -6,6 +6,7 @@
 #include <math.h>
 #include <string.h>
 #import <Metal/Metal.h>
+#include "metal_backend.h"
 
 static lean_obj_res io_unit(void) { return lean_io_result_mk_ok(lean_box(0)); }
 static lean_obj_res io_err(const char* msg) {
@@ -85,7 +86,15 @@ typedef struct { float pos[4], fwd[4], right[4], up[4]; } Cam;
 typedef struct { uint32_t w, h, seed, accum, spp, count, maxDepth, light; float tanHalf, aspect, p0, p1; } Uni;
 
 static Prim* g_scene; static uint32_t g_count; static int g_rw, g_rh;
-static int g_light = -1; static float g_pir2 = 0;  // NEE: emitter index + pi*R^2
+static float g_hist = 0;  // accumulation history cap in samples (0 = unlimited)
+static uint32_t g_nlights = 0;  // NEE: the scene lists its lights first; NEE picks one uniformly
+static int g_no_nee = 0;  // 1 disables NEE in C and Metal (Transport: countNextHit false .diffuse = true)
+
+lean_obj_res pt_set_history(double samples) { g_hist = (float)samples; mb_set_history((float)samples); return io_unit(); }
+static void load_scene(b_lean_obj_arg scene);
+lean_obj_res pt_c_set_scene(b_lean_obj_arg scene) { load_scene(scene); return io_unit(); }
+
+lean_obj_res pt_set_no_nee(uint32_t v) { g_no_nee = v ? 1 : 0; mb_set_nee(!g_no_nee); return io_unit(); }
 
 static void load_scene(b_lean_obj_arg scene) {
   size_t n = lean_sarray_size(scene);
@@ -95,14 +104,10 @@ static void load_scene(b_lean_obj_arg scene) {
   g_scene = malloc(sizeof(Prim) * g_count);
   float* dst = (float*)g_scene;
   for (size_t i = 0; i < g_count * 20; ++i) dst[i] = (float)src[i];
-  g_light = -1; g_pir2 = 0;
-  for (uint32_t k = 0; k < g_count; ++k) {
-    if (g_scene[k].emit[0] != 0 || g_scene[k].emit[1] != 0 || g_scene[k].emit[2] != 0) {
-      g_light = (int)k;
-      g_pir2 = 3.14159265f * g_scene[k].a[2] * g_scene[k].a[2];
-      break;
-    }
-  }
+  g_nlights = 0;  // length of the emissive prefix (same rule as Fast.countLights)
+  while (g_nlights < g_count && (g_scene[g_nlights].emit[0] != 0 || g_scene[g_nlights].emit[1] != 0 ||
+                                 g_scene[g_nlights].emit[2] != 0))
+    ++g_nlights;
 }
 
 static void load_cam(b_lean_obj_arg cam, Cam* c, Uni* u) {
@@ -111,56 +116,31 @@ static void load_cam(b_lean_obj_arg cam, Cam* c, Uni* u) {
     c->pos[i] = s[i]; c->fwd[i] = s[3 + i]; c->right[i] = s[6 + i]; c->up[i] = s[9 + i];
   }
   c->pos[3] = c->fwd[3] = c->right[3] = c->up[3] = 0;
-  u->tanHalf = s[12]; u->aspect = s[13]; u->p0 = g_pir2;
+  u->tanHalf = s[12]; u->aspect = s[13]; u->p0 = 0;
 }
 
 // ---------------------------------------------------------------- metal ----
-static id<MTLDevice> g_dev; static id<MTLCommandQueue> g_q; static id<MTLComputePipelineState> g_pso;
-static id<MTLBuffer> g_mscene, g_maccum, g_mout;
-
+// Implementation lives in metal_backend.m, shared with the sdl-host viewer helper.
 lean_obj_res pt_metal_init(b_lean_obj_arg src, b_lean_obj_arg scene, uint32_t w, uint32_t h) {
-  @autoreleasepool {
-    g_dev = MTLCreateSystemDefaultDevice();
-    if (!g_dev) return io_err("no Metal device");
-    NSError* err = nil;
-    MTLCompileOptions* opts = [MTLCompileOptions new];
-    opts.mathMode = MTLMathModeFast;
-    id<MTLLibrary> lib = [g_dev newLibraryWithSource:[NSString stringWithUTF8String:lean_string_cstr(src)]
-                                             options:opts error:&err];
-    if (!lib) return io_err(err.localizedDescription.UTF8String);
-    g_pso = [g_dev newComputePipelineStateWithFunction:[lib newFunctionWithName:@"trace"] error:&err];
-    if (!g_pso) return io_err(err.localizedDescription.UTF8String);
-    g_q = [g_dev newCommandQueue];
-    load_scene(scene);
-    g_rw = (int)w; g_rh = (int)h;
-    g_mscene = [g_dev newBufferWithBytes:g_scene length:sizeof(Prim) * g_count options:MTLResourceStorageModeShared];
-    g_maccum = [g_dev newBufferWithLength:(size_t)w * h * 16 options:MTLResourceStorageModePrivate];
-    g_mout = [g_dev newBufferWithLength:(size_t)w * h * 4 options:MTLResourceStorageModeShared];
-  }
+  size_t n = lean_sarray_size(scene);
+  double *d = lean_float_array_cptr(scene);
+  float *f = malloc(sizeof(float) * (n ? n : 1));
+  for (size_t i = 0; i < n; ++i) f[i] = (float)d[i];
+  const char *err = mb_init(lean_string_cstr(src), f, (uint32_t)(n / 20), w, h);
+  free(f);
+  g_rw = (int)w; g_rh = (int)h;  // readRGBA sizes its copy from these
+  return err ? io_err(err) : io_unit();
+}
+
+lean_obj_res pt_metal_render(b_lean_obj_arg cam, uint32_t accum, uint32_t seed, uint32_t spp, uint32_t depth, double clamp_max) {
+  double *s = lean_float_array_cptr(cam);
+  float c[14];
+  for (int i = 0; i < 14; ++i) c[i] = (float)s[i];
+  mb_render(c, accum, seed, spp, depth, (float)clamp_max);
   return io_unit();
 }
 
-lean_obj_res pt_metal_render(b_lean_obj_arg cam, uint32_t accum, uint32_t seed, uint32_t spp, uint32_t depth) {
-  @autoreleasepool {
-    Cam c; Uni u = {(uint32_t)g_rw, (uint32_t)g_rh, seed, accum, spp, g_count, depth, (uint32_t)g_light, 0, 0, 0, 0};
-    load_cam(cam, &c, &u);
-    id<MTLCommandBuffer> cb = [g_q commandBuffer];
-    id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
-    [enc setComputePipelineState:g_pso];
-    [enc setBuffer:g_mscene offset:0 atIndex:0];
-    [enc setBytes:&c length:sizeof c atIndex:1];
-    [enc setBytes:&u length:sizeof u atIndex:2];
-    [enc setBuffer:g_maccum offset:0 atIndex:3];
-    [enc setBuffer:g_mout offset:0 atIndex:4];
-    [enc dispatchThreads:MTLSizeMake(g_rw, g_rh, 1) threadsPerThreadgroup:MTLSizeMake(16, 16, 1)];
-    [enc endEncoding];
-    [cb commit];
-    [cb waitUntilCompleted];
-  }
-  return io_unit();
-}
-
-lean_obj_res pt_present_metal(void) { present(g_mout.contents); return io_unit(); }
+lean_obj_res pt_present_metal(void) { present(mb_output()); return io_unit(); }
 
 // ------------------------------------------------------------- C (CPU) -----
 static float* g_caccum; static uint32_t* g_cout;
@@ -170,7 +150,8 @@ static inline uint32_t pcg(uint32_t s) {
   uint32_t w = ((st >> ((st >> 28u) + 4u)) ^ st) * 277803737u;
   return (w >> 22u) ^ w;
 }
-static inline float to_unit(uint32_t x) { return (float)x * (1.0f / 4294967296.0f); }
+// 24 random bits: exact in float32 and always < 1 (the 32-bit form rounds 128 values up to 1.0)
+static inline float to_unit(uint32_t x) { return (float)(x >> 8) * (1.0f / 16777216.0f); }
 static inline float dot3(const float* a, float x, float y, float z) { return a[0] * x + a[1] * y + a[2] * z; }
 
 static inline float c_isect(const Prim* p, const float o[3], const float d[3]) {
@@ -228,10 +209,13 @@ static void c_pixel(const Cam* cam, const Uni* u, uint32_t x, uint32_t y) {
         spec = 1;  // NEE can't sample light through a mirror, so the next BSDF hit must count
       } else {
         uint32_t a1 = pcg(rng), a2 = pcg(a1);
-        uint32_t b1 = pcg(a2), b2 = pcg(b1); rng = b2;
-        spec = 0;
-        if (g_light >= 0 && p->emit[0] == 0 && p->emit[1] == 0 && p->emit[2] == 0) {
-          const Prim* q = &g_scene[g_light];
+        uint32_t b1 = pcg(a2), b2 = pcg(b1), b3 = pcg(b2); rng = b3;
+        uint32_t nl = g_no_nee ? 0 : g_nlights;
+        spec = nl == 0;  // Transport.countNextHit nee .diffuse = !nee
+        if (nl > 0 && p->emit[0] == 0 && p->emit[1] == 0 && p->emit[2] == 0) {
+          uint32_t li = (uint32_t)(to_unit(b3) * (float)nl);
+          if (li > nl - 1) li = nl - 1;
+          const Prim* q = &g_scene[li];
           float rr = q->a[2] * sqrtf(to_unit(b1));
           float ph = 6.2831853f * to_unit(b2);
           float lax = fabsf(q->n[0]) > 0.1f ? 0 : 1, lay = fabsf(q->n[0]) > 0.1f ? 1 : 0;
@@ -253,7 +237,8 @@ static void c_pixel(const Cam* cam, const Uni* u, uint32_t x, uint32_t y) {
               if (t > 0 && (!shit || t < sbest)) { sbest = t; shit = 1; }
             }
             if (!shit || sbest >= dist - 1e-3f) {
-              float g = cs * (-cn) / d2 * g_pir2 / 3.14159265f;  // R^2/d^2: throughput holds albedo, BRDF 1/pi survives
+              // area pdf 1/(pi R^2), BRDF 1/pi, light chosen with prob 1/nl: weight cs*cl*R^2/d^2 * nl
+              float g = cs * (-cn) / d2 * q->a[2] * q->a[2] * (float)nl;
               for (int i = 0; i < 3; ++i) L[i] += T[i] * q->emit[i] * g;
             }
           }
@@ -272,6 +257,7 @@ static void c_pixel(const Cam* cam, const Uni* u, uint32_t x, uint32_t y) {
   }
   float* acc = &g_caccum[pix * 4];
   if (u->accum == 0) acc[0] = acc[1] = acc[2] = acc[3] = 0;
+  if (g_hist > 0 && acc[3] > g_hist) { float f = g_hist / acc[3]; for (int i = 0; i < 4; ++i) acc[i] *= f; }  // history cap (animation)
   for (int i = 0; i < 3; ++i) acc[i] += sum[i];
   acc[3] += u->spp;
   uint32_t px = 0xFF000000u;
@@ -292,7 +278,7 @@ lean_obj_res pt_c_init(b_lean_obj_arg scene, uint32_t w, uint32_t h) {
 }
 
 lean_obj_res pt_c_render(b_lean_obj_arg cam, uint32_t accum, uint32_t seed, uint32_t spp, uint32_t depth) {
-  __block Cam c; __block Uni u = {(uint32_t)g_rw, (uint32_t)g_rh, seed, accum, spp, g_count, depth, (uint32_t)g_light, 0, 0, 0, 0};
+  __block Cam c; __block Uni u = {(uint32_t)g_rw, (uint32_t)g_rh, seed, accum, spp, g_count, depth, g_nlights, 0, 0, 0, 0};
   load_cam(cam, &c, &u);
   dispatch_apply((size_t)g_rh, dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^(size_t y) {
     for (uint32_t x = 0; x < u.w; ++x) c_pixel(&c, &u, x, (uint32_t)y);
@@ -305,7 +291,7 @@ lean_obj_res pt_present_c(void) { present(g_cout); return io_unit(); }
 lean_obj_res pt_read_rgba(uint32_t backend) {
   size_t n = (size_t)g_rw * g_rh * 4;
   lean_object* arr = lean_alloc_sarray(1, n, n);
-  const void* src = backend == 1 ? g_mout.contents : (const void*)g_cout;
+  const void* src = backend == 1 ? mb_output() : (const void*)g_cout;
   if (src) memcpy(lean_sarray_cptr(arr), src, n); else memset(lean_sarray_cptr(arr), 0, n);
   return lean_io_result_mk_ok(arr);
 }

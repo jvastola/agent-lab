@@ -1,0 +1,28 @@
+// Metal compute backend behind a plain C API, shared by the Lean FFI glue (native.m:
+// bench / check / offline) and the sdl-host window helper (in-process rendering for the
+// real-time viewer). One implementation, so `pathtracer check` tests what the viewer runs.
+#pragma once
+#include <stdint.h>
+
+// Scene layout: `count` primitives of 20 float32 each, same order as the Lean `Scene`
+// (PathTracer/Scene.lean). The first emissive primitive is the NEE light.
+// Returns NULL on success, otherwise an error message (valid until the next call).
+const char *mb_init(const char *kernel_src, const float *prims, uint32_t count, uint32_t w, uint32_t h);
+
+// cam: [pos xyz, fwd xyz, right xyz, up xyz, tanHalf, aspect] (14 floats).
+// accum == 0 restarts accumulation. Blocks until the GPU finishes.
+// clamp_max > 0 caps each sample's max channel (viewer firefly suppression; biased). 0 = off.
+void mb_render(const float cam[14], uint32_t accum, uint32_t seed, uint32_t spp, uint32_t depth, float clamp_max);
+
+// NEE on (default) or off; off makes BSDF light hits count everywhere (see Transport.lean).
+void mb_set_nee(int on);
+
+// Replace the scene (animation). Same layout as mb_init; the light prefix is recounted.
+void mb_set_scene(const float *prims, uint32_t count);
+
+// Accumulation history cap in samples (0 = unlimited). With objects moving, old samples are
+// rescaled to weigh at most this many: a rolling window instead of a full reset.
+void mb_set_history(float samples);
+
+// Last frame as w*h RGBA8 (CPU-visible shared memory; no copy).
+const void *mb_output(void);

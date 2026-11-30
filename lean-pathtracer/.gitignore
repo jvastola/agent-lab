@@ -1,3 +1,5 @@
 .lake/
+shot_*.ppm
 *.ppm
 *.png
+pathtracerstart.txt

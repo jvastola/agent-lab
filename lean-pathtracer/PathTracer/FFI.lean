@@ -9,8 +9,17 @@ namespace PathTracer.FFI
 @[extern "pt_present_rgba"] opaque presentRGBA (rgba : @& ByteArray) : IO Unit
 
 @[extern "pt_metal_init"] opaque metalInit (src : @& String) (scene : @& FloatArray) (w h : UInt32) : IO Unit
-@[extern "pt_metal_render"] opaque metalRender (cam : @& FloatArray) (accum seed spp depth : UInt32) : IO Unit
+/-- `clampMax > 0` enables the viewer's biased firefly clamp; measurement code passes 0. -/
+@[extern "pt_metal_render"] opaque metalRender (cam : @& FloatArray) (accum seed spp depth : UInt32) (clampMax : Float) : IO Unit
 @[extern "pt_present_metal"] opaque presentMetal : IO Unit
+
+/-- 1 disables NEE in the C and Metal backends (`--no-nee`); the Lean backend takes `useNee`. -/
+@[extern "pt_set_no_nee"] opaque setNoNee (v : UInt32) : IO Unit
+
+/-- Accumulation history cap in samples for C and Metal (0 = unlimited exact average). -/
+@[extern "pt_set_history"] opaque setHistory (samples : Float) : IO Unit
+/-- Replace the C backend's scene without resetting its buffers (animation). -/
+@[extern "pt_c_set_scene"] opaque cSetScene (scene : @& FloatArray) : IO Unit
 
 @[extern "pt_c_init"] opaque cInit (scene : @& FloatArray) (w h : UInt32) : IO Unit
 @[extern "pt_c_render"] opaque cRender (cam : @& FloatArray) (accum seed spp depth : UInt32) : IO Unit

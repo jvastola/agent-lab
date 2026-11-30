@@ -15,18 +15,18 @@ def getMacSDK : IO String := do
   catch _ =>
     return "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk"
 
-/-- Fallback SDK used only for linking (`lean_exe` config is pure and cannot run
-`xcrun`). The compile step above queries `xcrun` at build time, so a move only
-matters here; both standard locations are on the search path below. -/
-def macSDK : String :=
-  "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk"
+/-- SDK used for linking, resolved from `xcrun --show-sdk-path` at configuration time
+(`run_io` runs the `IO` above while the lakefile is elaborated). Falls back to the
+standard Xcode path when `xcrun` is unavailable, so `lake build` still works on
+machines without Xcode; both standard locations stay on the link search path below. -/
+def macSDK : String := run_io getMacSDK
 
 def cltSDK : String := "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk"
 
 
 /-- Compile the SDL window helper (plain C, own main thread for SDL2/Cocoa). -/
-def compileSdlHost (src out : String) : IO Unit := do
-  let args := #["-O2", src, "-o", out, "-I/opt/homebrew/include/SDL2", "-D_THREAD_SAFE", "-L/opt/homebrew/lib", "-lSDL2", "-framework", "Cocoa", "-framework", "IOKit", "-framework", "CoreVideo"]
+def compileSdlHost (src metal out : String) : IO Unit := do
+  let args := #["-O2", src, metal, "-fobjc-arc", "-o", out, "-I/opt/homebrew/include/SDL2", "-D_THREAD_SAFE", "-L/opt/homebrew/lib", "-lSDL2", "-framework", "Cocoa", "-framework", "IOKit", "-framework", "CoreVideo", "-framework", "Metal", "-framework", "Foundation"]
   let res ← IO.Process.output { cmd := "/usr/bin/clang", args := args }
   if res.exitCode != 0 then
     throw (IO.userError s!"sdl-host build failed:\n{res.stderr}")
@@ -35,6 +35,8 @@ def compileSdlHost (src out : String) : IO Unit := do
 target native.o pkg : FilePath := do
   let src ← inputTextFile <| pkg.dir / "native" / "native.m"
   let _hostDep ← inputTextFile <| pkg.dir / "native" / "sdl_host.c"
+  let _metalDep ← inputTextFile <| pkg.dir / "native" / "metal_backend.m"
+  let _metalHdr ← inputTextFile <| pkg.dir / "native" / "metal_backend.h"
   let leanInc := (← getLeanIncludeDir).toString
   let sdk ← getMacSDK
   -- SDL window helper: a plain C program whose main() runs on the true OS
@@ -42,16 +44,24 @@ target native.o pkg : FilePath := do
   -- Rebuilt whenever native.m or sdl_host.c changes.
   let hostOut := pkg.buildDir / "bin" / "sdl-host"
   IO.FS.createDirAll (pkg.buildDir / "bin")
-  compileSdlHost (pkg.dir / "native" / "sdl_host.c").toString hostOut.toString
+  compileSdlHost (pkg.dir / "native" / "sdl_host.c").toString
+    (pkg.dir / "native" / "metal_backend.m").toString hostOut.toString
   -- Keep the SDK usable from both `-isysroot` and `-F.../Frameworks` lookups.
   buildO (pkg.buildDir / "native" / "native.o") src
     #["-I", leanInc, "-I/opt/homebrew/include/SDL2", "-D_THREAD_SAFE", "-isysroot", sdk]
     #["-O3", "-fobjc-arc", "-ffast-math", "-mcpu=apple-m1"] "/usr/bin/clang"
 
+/-- The Metal backend, shared by the Lean FFI (`native.o`) and `sdl-host`. -/
+target metal_backend.o pkg : FilePath := do
+  let src ← inputTextFile <| pkg.dir / "native" / "metal_backend.m"
+  let sdk ← getMacSDK
+  buildO (pkg.buildDir / "native" / "metal_backend.o") src
+    #["-isysroot", sdk] #["-O3", "-fobjc-arc", "-mcpu=apple-m1"] "/usr/bin/clang"
+
 @[default_target]
 lean_exe pathtracer where
   root := `Main
-  moreLinkObjs := #[native.o]
+  moreLinkObjs := #[native.o, metal_backend.o]
   moreLinkArgs := #["-F", macSDK ++ "/System/Library/Frameworks", "-F", cltSDK ++ "/System/Library/Frameworks",
     "-L", macSDK ++ "/usr/lib", "-L", cltSDK ++ "/usr/lib",
     "-L/opt/homebrew/lib", "-lSDL2", "-framework", "Metal",

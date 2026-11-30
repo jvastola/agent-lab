@@ -3,9 +3,12 @@ import PathTracer.App
 open PathTracer
 
 def usage : String := "usage:
-  pathtracer [view] [W H] [scale]      real-time viewer (default 640 360, window scale 2)
+  pathtracer [view] [W H] [scale] [--frames N] [--scene cornell|showcase]  real-time viewer (default showcase, animated; P pauses)
   pathtracer bench [W H] [secs] [spp] [bands]  headless benchmark (+ screenshots at spp; Lean bands, default 16)
-  pathtracer check [W H SPP]           assert Metal, C and Lean agree (tile means, tol 1.5 levels)
+  pathtracer check [W H SPP] [--no-metal] [--no-nee]  assert Metal, C and Lean agree (tile means, tol 1.5); --no-metal: C vs Lean only
+  pathtracer quality [W H]            MSE vs spp, C/Lean x NEE on/off (CSV; equal-quality harness)
+  pathtracer shot [scene] [W H SPP T10] [out.ppm]  offline Metal screenshot (T10 = time × 10)
+  pathtracer noise [W H]              early-frame noise vs clamp and spp (viewer quality)
   pathtracer render [W H SPP] [out.ppm]  original verified offline renderer"
 
 def main (args : List String) : IO Unit := do
@@ -24,7 +27,24 @@ def main (args : List String) : IO Unit := do
     IO.FS.writeBinFile out (toPPM (render w h spp))
     IO.println s!"wrote {out} ({w}x{h} @ {spp} spp) in {(← IO.monoMsNow) - t0} ms"
   | some "check" =>
-    let code ← App.check (nums[0]?.getD 320) (nums[1]?.getD 180) (nums[2]?.getD 256) 1.5
+    let skipMetal := args.contains "--no-metal"
+    let code ← App.check (nums[0]?.getD 320) (nums[1]?.getD 180) (nums[2]?.getD 256) 1.5 skipMetal
+      (useNee := !args.contains "--no-nee")
     if code != 0 then IO.Process.exit code.toUInt8
+  | some "quality" => App.quality (nums[0]?.getD 160) (nums[1]?.getD 90)
+  | some "shot" =>
+    let sceneName := (args.drop 1).head?.getD "showcase"
+    let out := (args.find? (·.endsWith ".ppm")).getD "shot.ppm"
+    App.shot sceneName ((nums[3]?.getD 0).toFloat / 10) (nums[0]?.getD 960) (nums[1]?.getD 540) (nums[2]?.getD 1024) out
+  | some "noise" => App.noise (nums[0]?.getD 640) (nums[1]?.getD 360)
   | some "help" | some "--help" => IO.println usage
-  | _ => App.viewer (nums[0]?.getD 640) (nums[1]?.getD 360) (nums[2]?.getD 2)
+  | _ =>
+    -- `--frames N`: scripted run that prints fps and a per-stage breakdown, then quits
+    let frames := match args.dropWhile (· != "--frames") with
+      | _ :: n :: _ => n.toNat?.getD 0
+      | _ => 0
+    let nums := (args.takeWhile (· != "--frames")).filterMap String.toNat?
+    let sceneName := match args.dropWhile (· != "--scene") with
+      | _ :: n :: _ => n
+      | _ => "showcase"
+    App.viewer (nums[0]?.getD 640) (nums[1]?.getD 360) (nums[2]?.getD 2) frames sceneName

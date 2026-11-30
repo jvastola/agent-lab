@@ -7,10 +7,15 @@
 // with `w h scale title` argv and drives it over pipes:
 //
 //   Lean -> host (stdin):  'F' + w*h*4 RGBA bytes   (present one frame)
+//                          'I' + u32 srcLen + kernel source + u32 count + count*20 f32 scene
+//                              (init the in-process Metal backend; reply "ok" or "err <msg>")
+//                          'S' + u32 count + count*20 f32   (scene update, no reply)
+//                          'M' + 14 f32 camera + u32 accum, seed, spp, depth + f32 clampMax, history
+//                              (render with Metal here and present: no pixels cross the pipe)
 //                          'T' + u16LE len + title  (retitle, no reply)
 //                          'Q'                      (quit)
 //   host -> Lean (stdout): one text line per frame:
-//                          "quit fwd right up dx dy backend sppD reset fast"
+//                          "quit fwd right up dx dy backend sppD reset fast pause"
 //
 // EOF on stdin also quits. Lockstep: exactly one reply line per 'F'.
 #include <SDL.h>
@@ -18,6 +23,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "metal_backend.h"
 
 static SDL_Window *g_win;
 static SDL_Renderer *g_ren;
@@ -94,13 +100,59 @@ int main(int argc, char **argv) {
       free(s);
       continue;
     }
-    if (t != 'F') continue; // ignore unknown opcodes
-    if (read_full(g_px, (size_t)g_w * g_h * 4) < (size_t)g_w * g_h * 4) break;
-    SDL_UpdateTexture(g_tex, NULL, g_px, g_w * 4);
+    if (t == 'I') {
+      uint32_t n;
+      if (read_full(&n, 4) < 4) break;
+      char *src = malloc((size_t)n + 1);
+      if (!src || read_full(src, n) < n) { free(src); break; }
+      src[n] = '\0';
+      uint32_t count;
+      if (read_full(&count, 4) < 4) { free(src); break; }
+      float *prims = malloc(sizeof(float) * 20 * (count ? count : 1));
+      if (!prims || read_full(prims, sizeof(float) * 20 * count) < sizeof(float) * 20 * count) {
+        free(src); free(prims); break;
+      }
+      const char *err = mb_init(src, prims, count, (uint32_t)g_w, (uint32_t)g_h);
+      free(src); free(prims);
+      if (err) {
+        printf("err ");
+        for (const char *c = err; *c; ++c) putchar(*c == '\n' ? ' ' : *c);
+        printf("\n");
+      } else {
+        printf("ok\n");
+      }
+      continue;
+    }
+    if (t == 'S') {   // scene update (animation): u32 count + count*20 f32
+      uint32_t count;
+      if (read_full(&count, 4) < 4) break;
+      float *prims = malloc(sizeof(float) * 20 * (count ? count : 1));
+      if (!prims || read_full(prims, sizeof(float) * 20 * count) < sizeof(float) * 20 * count) { free(prims); break; }
+      mb_set_scene(prims, count);
+      free(prims);
+      continue;
+    }
+    const void *frame;
+    if (t == 'M') {
+      float cam[14];
+      uint32_t u[4];
+      float clamp_max, hist;
+      if (read_full(cam, sizeof cam) < sizeof cam || read_full(u, sizeof u) < sizeof u ||
+          read_full(&clamp_max, 4) < 4 || read_full(&hist, 4) < 4) break;
+      mb_set_history(hist);
+      mb_render(cam, u[0], u[1], u[2], u[3], clamp_max);
+      frame = mb_output();
+    } else if (t == 'F') {
+      if (read_full(g_px, (size_t)g_w * g_h * 4) < (size_t)g_w * g_h * 4) break;
+      frame = g_px;
+    } else {
+      continue; // ignore unknown opcodes
+    }
+    SDL_UpdateTexture(g_tex, NULL, frame, g_w * 4);
     SDL_RenderCopy(g_ren, g_tex, NULL, NULL);
     SDL_RenderPresent(g_ren);
 
-    double v[10] = {0};
+    double v[11] = {0};
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
       switch (e.type) {
@@ -121,6 +173,7 @@ int main(int argc, char **argv) {
             case SDLK_RIGHTBRACKET: v[7] += 1; break;
             case SDLK_LEFTBRACKET: v[7] -= 1; break;
             case SDLK_r: v[8] = 1; break;
+            case SDLK_p: v[10] = 1; break;   // pause / resume animation
             default: break;
           }
           break;
@@ -134,8 +187,8 @@ int main(int argc, char **argv) {
     v[4] += 12.0 * ((double)k[SDL_SCANCODE_RIGHT] - k[SDL_SCANCODE_LEFT]);
     v[5] += 12.0 * ((double)k[SDL_SCANCODE_DOWN] - k[SDL_SCANCODE_UP]);
     v[9] = (double)(k[SDL_SCANCODE_LSHIFT] || k[SDL_SCANCODE_RSHIFT]);
-    printf("%g %g %g %g %g %g %g %g %g %g\n",
-           v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9]);
+    printf("%g %g %g %g %g %g %g %g %g %g %g\n",
+           v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10]);
   }
   free(g_px);
   SDL_Quit();
