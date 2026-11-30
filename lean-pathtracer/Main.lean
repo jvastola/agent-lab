@@ -69,6 +69,6 @@ def main (args : List String) : IO Unit := do
       | _ :: n :: _ => n
       | _ => "showcase"
     let depth := match args.dropWhile (· != "--depth") with
-      | _ :: n :: _ => (n.toNat?.getD 5).toUInt32
+      | _ :: n :: _ => (max 1 (min 16 (n.toNat?.getD 5))).toUInt32   -- same 1–16 range as the +/- keys
       | _ => 5
     App.viewer (nums[0]?.getD 640) (nums[1]?.getD 360) (nums[2]?.getD 2) frames sceneName depth

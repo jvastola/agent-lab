@@ -79,6 +79,13 @@ private def disk (c n : Float × Float × Float) (r : Float) (emit : Float × Fl
   #v[2, 0, r, 0, c.1, c.2.1, c.2.2, 0, n.1, n.2.1, n.2.2, 0, 0, 0, 0, 0,
      emit.1, emit.2.1, emit.2.2, 0]
 
+/-- A finite flat panel (a non-emissive disk): diffuse, or a mirror with `mirror := true`.
+Used for optical elements that need a bounded flat surface (fold mirrors, screens, stand-ins). -/
+private def panel (c n : Float × Float × Float) (r : Float) (col : Float × Float × Float)
+    (mirror := false) : Vector Float stride :=
+  #v[2, if mirror then 1 else 0, r, 0, c.1, c.2.1, c.2.2, 0, n.1, n.2.1, n.2.2, 0,
+     col.1, col.2.1, col.2.2, 0, 0, 0, 0, 0]
+
 /-- Cornell-style box: x ∈ [0,100], y ∈ [0,80], z ∈ [0,170]. Lights come first (NEE samples
 the emissive prefix; see `Fast.countLights`). -/
 def cornell : Scene := Scene.ofRows [
@@ -166,20 +173,41 @@ def manyLights (n : Nat) (t : Float := 0) : Scene :=
     sphere (bx, by_, bz) 7 (0.9, 0.45, 0.1) (0, 0, 0)
   ])
 
-/-- A compact geometric optics bench: collimated-looking laser emitter, curved
-mirror (sphere), a plano-convex lens represented by a clear dielectric proxy,
-and a grating represented as a specular steering surface. The current renderer
-does not refract or split rays; this scene is a layout/transport preview. -/
-def optics : Scene := Scene.ofRows [
-  -- Red laser aperture aimed down the optical axis (+z), plus a broad white
-  -- inspection light so the optical bench and elements remain visible.
-  disk (50, 40, 5) (0, 0, 1) 3 (90, 2, 1),
-  disk (50, 100, 75) (0, -1, 0) 24 (3, 3, 3),
-  plane (0, 0, -1) (-150) (0.02, 0.02, 0.02),
-  sphere (50, 40, 95) 28 (0.98, 0.98, 0.98) (0, 0, 0) (mirror := true),
-  sphere (50, 40, 65) 13 (0.8, 0.9, 1.0) (0, 0, 0) (mirror := true),
-  plane (0, 0, -1) (-35) (0.9, 0.75, 0.2)
-]
+/-- Optics bench in a room. A table holds a laser, a 45° fold mirror, a convex mirror,
+stand-ins for a lens and a grating, and a white screen, inside the same 100 × 80 × 170 box as
+the other scenes (neutral walls, two soft ceiling lights).
+
+What is physical and what is a stand-in:
+- Laser: a small, very bright red disk emitter pointing +x. Its *beam* is not visible: a
+  delta-like light reached only through mirrors needs light tracing (H101).
+- Fold mirror (flat panel at 45°) and convex mirror (mirror sphere): real specular reflection.
+- Lens (pale blue) and grating (gold): **stand-ins** until refraction (H104) and grating
+  orders (H106) exist; the lens is diffuse, the grating is a plain mirror. -/
+def optics : Scene :=
+  let s := 0.70710678
+  Scene.ofRows [
+    -- lights: two soft ceiling panels for inspection, plus the laser
+    disk (50, 79.95, 70) (0, -1, 0) 14 (7, 7, 7),
+    disk (50, 79.95, 120) (0, -1, 0) 9 (4, 4, 4.4),
+    disk (8, 30, 80) (1, 0, 0) 1.5 (80, 3, 2),                 -- laser aperture, +x
+    -- room
+    plane (1, 0, 0) 0 (0.55, 0.55, 0.58),                      -- left
+    plane (-1, 0, 0) (-100) (0.55, 0.55, 0.58),                -- right
+    plane (0, 0, 1) 0 (0.6, 0.6, 0.62),                        -- back
+    plane (0, 0, -1) (-170) (0.1, 0.1, 0.1),                   -- front (behind camera)
+    plane (0, 1, 0) 0 (0.35, 0.35, 0.37),                      -- floor
+    plane (0, -1, 0) (-80) (0.7, 0.7, 0.7),                    -- ceiling
+    -- optical table
+    panel (50, 22, 70) (0, 1, 0) 44 (0.38, 0.27, 0.18),
+    -- beam path: laser → fold mirror (turns +x into −z) → convex mirror
+    panel (30, 30, 80) (-s, 0, -s) 5 (0.95, 0.95, 0.95) (mirror := true),   -- 45° fold mirror
+    sphere (30, 30, 48) 6 (0.95, 0.95, 0.95) (0, 0, 0) (mirror := true),    -- convex mirror
+    -- stand-ins (see doc comment)
+    panel (62, 30, 80) (0, 0, 1) 5 (0.6, 0.75, 0.95),                       -- "lens" (no refraction yet)
+    panel (66, 30, 48) (-s, 0, s) 6 (0.9, 0.75, 0.25) (mirror := true),     -- "grating" (plain mirror)
+    -- screen
+    panel (92, 34, 70) (-1, 0, 0) 11 (0.92, 0.92, 0.92)
+  ]
 
 /-- Smallest grid dimension with `g^3 >= n` (for `manySpheres`). -/
 def gridDim (n : Nat) : Nat :=
@@ -243,6 +271,11 @@ structure Camera where
   yaw : Float := 0       -- radians, 0 looks down -z
   pitch : Float := 0
   tanHalf : Float := 0.6
+
+/-- Default camera per scene: `optics` looks down onto the bench from above the front of
+the room; the others use the standard view. -/
+def sceneCamera (name : String) : Camera :=
+  if name == "optics" then { px := 50, py := 58, pz := 150, pitch := -0.38 } else {}
 
 /-- Flatten to `[pos, forward, right, up, tanHalf, aspect, 0, 0]` (16 floats). -/
 def Camera.toBuffer (c : Camera) (aspect : Float) : FloatArray :=

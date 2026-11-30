@@ -116,7 +116,7 @@ def viewer (w h scale : Nat) (maxFrames : Nat := 0) (sceneName : String := "show
   IO.println "          Metal picks spp per frame automatically to hold ~60 fps; [ or ] switches to manual"
   IO.println "          P = pause / resume animation, L = toggle RIS light sampling (Metal)"
   let aspect := w.toFloat / h.toFloat
-  let mut cam : Camera := {}
+  let mut cam : Camera := sceneCamera sceneName
   let mut backend := Backend.metal
   let mut spp := 1
   let mut liveDepth := bounceDepth
@@ -488,7 +488,7 @@ def shot (sceneName : String) (t : Float) (w h spp : Nat) (out : String) : IO Un
   let s := sceneNamed sceneName t
   metalInit (← kernelSrc) s.data w.toUInt32 h.toUInt32
   setHistory 0
-  let camBuf := ({} : Camera).toBuffer (w.toFloat / h.toFloat)
+  let camBuf := (sceneCamera sceneName).toBuffer (w.toFloat / h.toFloat)
   -- chunks of 64 spp: one huge dispatch trips the macOS GPU watchdog (partial black tiles)
   let chunks := max 1 (spp / 64)
   for i in [0:chunks] do
