@@ -24,6 +24,41 @@
 #include <stdlib.h>
 #include <string.h>
 #include "metal_backend.h"
+#include "upscale.h"
+
+// ---- Viewer MetalFX upscaling (H50, confirmed): 0 off, 1 spatial, 2 temporal ----
+// Spatial: path-trace at half resolution (normal accumulation while still), upscale to full.
+// Temporal: a fresh half-res frame each frame with a Halton sub-pixel jitter, depth and motion
+// vectors; MetalFX accumulates history across frames (reset on mode or scene change).
+static int g_upMode = 0, g_upReset = 1;
+static uint32_t g_upFrame = 0;
+static float g_prevCam[14];
+static int g_havePrev = 0;
+
+static float halton(uint32_t i, uint32_t b) {
+  float f = 1.0f, r = 0.0f;
+  while (i > 0) { f /= (float)b; r += f * (float)(i % b); i /= b; }
+  return r;
+}
+
+// Switch modes; returns the mode actually in effect (falls back to 0 if unsupported).
+static int set_upscale(int mode, int w, int h) {
+  uint32_t sup = up_supported();
+  if (mode == 1 && !(sup & 1)) mode = 0;
+  if (mode == 2 && !(sup & 2)) mode = 0;
+  up_destroy();
+  if (mode == 0) {
+    mb_resize((uint32_t)w, (uint32_t)h);
+    mb_set_aux(0, 0, 0, NULL);
+  } else {
+    const char *re = mb_resize((uint32_t)(w / 2), (uint32_t)(h / 2));
+    fprintf(stderr, "sdl-host upscale: mode %d, render %dx%d -> %dx%d, resize %s\n", mode, w / 2, h / 2, w, h, re ? re : "ok");
+    const char *e = up_create(mode, (uint32_t)(w / 2), (uint32_t)(h / 2), (uint32_t)w, (uint32_t)h);
+    if (e) { fprintf(stderr, "sdl-host upscale: %s\n", e); mb_resize((uint32_t)w, (uint32_t)h); mb_set_aux(0, 0, 0, NULL); mode = 0; }
+  }
+  g_upMode = mode; g_upReset = 1; g_upFrame = 0; g_havePrev = 0;
+  return mode;
+}
 
 static SDL_Window *g_win;
 static SDL_Renderer *g_ren;
@@ -130,6 +165,7 @@ int main(int argc, char **argv) {
       if (!prims || read_full(prims, sizeof(float) * 20 * count) < sizeof(float) * 20 * count) { free(prims); break; }
       mb_set_scene(prims, count);
       free(prims);
+      g_upReset = 1;   // a new scene invalidates the temporal scaler's history
       continue;
     }
     if (t == 'V') {   // moving-sphere bounds: u32 n + n*4 f32 (no reply)
@@ -138,6 +174,12 @@ int main(int argc, char **argv) {
       float b[256];
       if (read_full(b, 16 * n) < 16 * n) break;
       mb_set_movers(b, n);
+      continue;
+    }
+    if (t == 'U') {   // upscaling mode: u32 (0 off, 1 spatial, 2 temporal); reply "up <mode in effect>"
+      uint32_t m;
+      if (read_full(&m, 4) < 4) break;
+      printf("up %d\n", set_upscale((int)m, g_w, g_h));
       continue;
     }
     if (t == 'O') {   // Metal options: u32 ris, spatial, flags (no reply)
@@ -154,8 +196,25 @@ int main(int argc, char **argv) {
       if (read_full(cam, sizeof cam) < sizeof cam || read_full(u, sizeof u) < sizeof u ||
           read_full(&clamp_max, 4) < 4 || read_full(&hist, 4) < 4) break;
       mb_set_history(hist);
-      mb_render(cam, u[0], u[1], u[2], u[3], clamp_max);
-      frame = mb_output();
+      if (g_upMode == 2) {
+        // temporal: fresh jittered half-res frame; MetalFX does the accumulation
+        float jx = halton(g_upFrame % 64 + 1, 2) - 0.5f, jy = halton(g_upFrame % 64 + 1, 3) - 0.5f;
+        mb_set_aux(7, jx, jy, g_havePrev ? g_prevCam : cam);
+        mb_render(cam, 0, u[1], u[2], u[3], clamp_max);
+        const char *e = up_run(jx, jy, 1.0f, 1.0f, g_upReset);
+        g_upReset = 0; ++g_upFrame;
+        memcpy(g_prevCam, cam, sizeof cam); g_havePrev = 1;
+        frame = e ? mb_output() : up_output();
+      } else if (g_upMode == 1) {
+        // spatial: half-res path tracing with normal accumulation, then upscale
+        mb_set_aux(4, 0, 0, NULL);
+        mb_render(cam, u[0], u[1], u[2], u[3], clamp_max);
+        const char *e = up_run(0, 0, 1.0f, 1.0f, 0);
+        frame = e ? mb_output() : up_output();
+      } else {
+        mb_render(cam, u[0], u[1], u[2], u[3], clamp_max);
+        frame = mb_output();
+      }
     } else if (t == 'F') {
       if (read_full(g_px, (size_t)g_w * g_h * 4) < (size_t)g_w * g_h * 4) break;
       frame = g_px;
@@ -166,7 +225,7 @@ int main(int argc, char **argv) {
     SDL_RenderCopy(g_ren, g_tex, NULL, NULL);
     SDL_RenderPresent(g_ren);
 
-    double v[14] = {0};
+    double v[15] = {0};
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
       switch (e.type) {
@@ -193,6 +252,7 @@ int main(int argc, char **argv) {
             case SDLK_MINUS: v[12] = -1; break; // decrease path depth
             case SDLK_n: v[13] += 1; break;     // next demo scene
             case SDLK_b: v[13] -= 1; break;     // previous demo scene
+            case SDLK_u: v[14] = 1; break;      // cycle upscaling: off -> spatial -> temporal
             default: break;
           }
           break;
@@ -206,8 +266,8 @@ int main(int argc, char **argv) {
     v[4] += 12.0 * ((double)k[SDL_SCANCODE_RIGHT] - k[SDL_SCANCODE_LEFT]);
     v[5] += 12.0 * ((double)k[SDL_SCANCODE_DOWN] - k[SDL_SCANCODE_UP]);
     v[9] = (double)(k[SDL_SCANCODE_LSHIFT] || k[SDL_SCANCODE_RSHIFT]);
-    printf("%g %g %g %g %g %g %g %g %g %g %g %g %g %g\n",
-           v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10], v[11], v[12], v[13]);
+    printf("%g %g %g %g %g %g %g %g %g %g %g %g %g %g %g\n",
+           v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10], v[11], v[12], v[13], v[14]);
   }
   free(g_px);
   SDL_Quit();

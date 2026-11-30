@@ -96,7 +96,7 @@ def updateCamera (c : Camera) (inp : FloatArray) (dt : Float) : Camera × Bool :
 /-- Real-time viewer. With `maxFrames > 0` it runs that many frames on a fixed camera, prints fps
 with a render / readback / present breakdown, and quits (for measuring the viewer path, H11). -/
 def viewer (w h scale : Nat) (maxFrames : Nat := 0) (sceneName : String := "showcase")
-    (bounceDepth : UInt32 := maxDepth) (reproject : Bool := false) : IO Unit := do
+    (bounceDepth : UInt32 := maxDepth) (reproject : Bool := false) (upscale : Nat := 0) : IO Unit := do
   -- Demo mode: N / B switch scenes live. Each scene's `demoPreset` sets its RIS candidates,
   -- whether it animates (P pauses) and the history cap. While animating, C and Metal keep a
   -- rolling history instead of resetting every frame; Lean resets.
@@ -115,6 +115,10 @@ def viewer (w h scale : Nat) (maxFrames : Nat := 0) (sceneName : String := "show
   -- flags: bit 0 = ID history reset, bit 1 = temporal reprojection (H46, `--reproject`; replaces bit 0)
   let optFlags : UInt32 := if reproject then 2 else 1
   Host.setOptions host preset.ris.toUInt32 0 optFlags   -- RIS (preset candidates)
+  -- MetalFX upscaling (H50): U cycles off → spatial → temporal; `--upscale` sets the start mode
+  let mut upMode ← if upscale > 0 then Host.setUpscale host upscale else pure 0
+  if upscale > 0 && upMode == 0 then
+    IO.println "note: MetalFX upscaling is not available on this Mac; rendering natively"
   cInit s.data w.toUInt32 h.toUInt32
   IO.println "controls: drag mouse / arrows = look, WASD = move, Q/E = down/up, shift = fast"
   IO.println "          1 = Metal, 2 = C, 3 = pure Lean, [ ] = manual spp per frame, R = reset, Esc = quit"
@@ -152,6 +156,10 @@ def viewer (w h scale : Nat) (maxFrames : Nat := 0) (sceneName : String := "show
     let sppD := inp[7]!
     -- N / B: rebuild the scene and send it to Metal (its count may change), restore the
     -- scene's camera and preset, and start accumulation over.
+    if inp[14]! > 0 && backend == .metal then
+      upMode ← Host.setUpscale host ((upMode + 1) % 3)
+      accum := 0
+      samples := 0
     let step : Int := inp[13]!.toInt32.toInt
     if step != 0 then
       let n : Int := demoScenes.length
@@ -263,7 +271,7 @@ def viewer (w h scale : Nat) (maxFrames : Nat := 0) (sceneName : String := "show
     if el > 0.5 then
       let fps := statFrames.toFloat / el
       let ms := fps * (w * h * spp).toFloat / 1e6
-      Host.setTitle host s!"{curName} | {backend.name} | {w}x{h} | {fps.round} fps | {ms.round} Msamples/s | {spp} spp/frame{if autoSpp && backend == .metal then " (auto)" else ""} | {samples} spp total{if backend == .metal then (if ris > 0 then s!" | RIS {ris}" else " | uniform NEE") else ""}"
+      Host.setTitle host s!"{curName} | {backend.name} | {w}x{h} | {fps.round} fps | {ms.round} Msamples/s | {spp} spp/frame{if autoSpp && backend == .metal then " (auto)" else ""} | {samples} spp total{if backend == .metal then (if ris > 0 then s!" | RIS {ris}" else " | uniform NEE") else ""}{if backend == .metal then (if upMode == 1 then " | MetalFX spatial (320x180 -> 640x360)" else if upMode == 2 then " | MetalFX temporal (320x180 -> 640x360)" else "") else ""}"
       statT := now
       statFrames := 0
   Host.quit host

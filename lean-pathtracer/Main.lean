@@ -8,7 +8,7 @@ import PathTracer.Upscale
 open PathTracer
 
 def usage : String := "usage:
-  pathtracer [view] [W H] [scale] [--frames N] [--scene NAME] [--depth B] [--reproject]  real-time viewer (--reproject: keep accumulation across camera moves, H46)
+  pathtracer [view] [W H] [scale] [--frames N] [--scene NAME] [--depth B] [--reproject] [--upscale spatial|temporal]  real-time viewer (--reproject: keep accumulation across camera moves, H46)
   pathtracer bench [W H] [secs] [spp] [bands]  headless benchmark (+ screenshots at spp; Lean bands, default 16)
   pathtracer check [W H SPP] [--no-metal] [--no-nee]  assert Metal, C and Lean agree (tile means, tol 1.5); --no-metal: C vs Lean only
   pathtracer quality [W H]            MSE vs spp, C/Lean x NEE on/off (CSV; equal-quality harness)
@@ -85,7 +85,12 @@ def main (args : List String) : IO Unit := do
   | some "h39" => do
     let code ← AnalyticBench.lightBench (nums[0]?.getD 320) (nums[1]?.getD 180)
     if code != 0 then IO.Process.exit code.toUInt8
-  | some "demo" => App.viewer 640 360 2 0 "gallery"
+  | some "demo" =>
+    let upscale := match args.dropWhile (· != "--upscale") with
+      | _ :: "temporal" :: _ => 2
+      | _ :: _ => 1
+      | [] => 0
+    App.viewer 640 360 2 0 "gallery" (upscale := upscale)
   | some "demo-selftest" => do
     let code ← App.demoSelftest
     if code != 0 then IO.Process.exit code.toUInt8
@@ -102,4 +107,9 @@ def main (args : List String) : IO Unit := do
     let depth := match args.dropWhile (· != "--depth") with
       | _ :: n :: _ => (max 1 (min 16 (n.toNat?.getD 5))).toUInt32   -- same 1–16 range as the +/- keys
       | _ => 5
-    App.viewer (nums[0]?.getD 640) (nums[1]?.getD 360) (nums[2]?.getD 2) frames sceneName depth (args.contains "--reproject")
+    let upscale := match args.dropWhile (· != "--upscale") with
+      | _ :: "temporal" :: _ => 2
+      | _ :: "spatial" :: _ => 1
+      | _ :: _ => 1
+      | [] => 0
+    App.viewer (nums[0]?.getD 640) (nums[1]?.getD 360) (nums[2]?.getD 2) frames sceneName depth (args.contains "--reproject") upscale

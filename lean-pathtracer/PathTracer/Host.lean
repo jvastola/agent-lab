@@ -42,7 +42,7 @@ def parseNum (s : String) : Float :=
 
 /-- Number of input slots per host status line (see `native/sdl_host.c`: quit, move x3, look x2,
 backend, spp delta, reset, fast, pause, RIS toggle, depth delta, scene step). -/
-def inputSlots : Nat := 14
+def inputSlots : Nat := 15
 
 /-- The input snapshot, mirroring the host's status line. -/
 def zeroInput : FloatArray :=
@@ -141,6 +141,14 @@ def setMovers (s : Session) (bounds : FloatArray) : IO Unit := do
     msg := pushF32 msg x
   writeAll s.stdin msg
   s.stdin.flush
+
+/-- MetalFX upscaling in the host (H50): 0 off, 1 spatial, 2 temporal. Returns the mode actually
+in effect (0 when this Mac lacks that MetalFX scaler). -/
+def setUpscale (s : Session) (mode : Nat) : IO Nat := do
+  writeAll s.stdin (pushU32 (ByteArray.empty.push 'U'.toNat.toUInt8) mode.toUInt32)
+  s.stdin.flush
+  let reply ← readLine s.stdout
+  return ((reply.drop 3).trimAscii.toString.toNat?).getD 0
 
 /-- Retitle the window (no reply). -/
 def setTitle (s : Session) (t : String) : IO Unit := do
