@@ -25,8 +25,8 @@ def cltSDK : String := "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk"
 
 
 /-- Compile the SDL window helper (plain C, own main thread for SDL2/Cocoa). -/
-def compileSdlHost (src metal out : String) : IO Unit := do
-  let args := #["-O2", src, metal, "-fobjc-arc", "-o", out, "-I/opt/homebrew/include/SDL2", "-D_THREAD_SAFE", "-L/opt/homebrew/lib", "-lSDL2", "-framework", "Cocoa", "-framework", "IOKit", "-framework", "CoreVideo", "-framework", "Metal", "-framework", "Foundation"]
+def compileSdlHost (src metal upscale out : String) : IO Unit := do
+  let args := #["-O2", src, metal, upscale, "-fobjc-arc", "-o", out, "-I/opt/homebrew/include/SDL2", "-D_THREAD_SAFE", "-L/opt/homebrew/lib", "-lSDL2", "-framework", "Cocoa", "-framework", "IOKit", "-framework", "CoreVideo", "-framework", "Metal", "-weak_framework", "MetalFX", "-framework", "Foundation"]
   let res ← IO.Process.output { cmd := "/usr/bin/clang", args := args }
   if res.exitCode != 0 then
     throw (IO.userError s!"sdl-host build failed:\n{res.stderr}")
@@ -37,6 +37,8 @@ target native.o pkg : FilePath := do
   let _hostDep ← inputTextFile <| pkg.dir / "native" / "sdl_host.c"
   let _metalDep ← inputTextFile <| pkg.dir / "native" / "metal_backend.m"
   let _metalHdr ← inputTextFile <| pkg.dir / "native" / "metal_backend.h"
+  let _upSrc ← inputTextFile <| pkg.dir / "native" / "upscale.m"
+  let _upHdr ← inputTextFile <| pkg.dir / "native" / "upscale.h"
   let _meshSrc ← inputTextFile <| pkg.dir / "native" / "mesh.c"
   let _meshHdr ← inputTextFile <| pkg.dir / "native" / "mesh.h"
   let _anaHdr ← inputTextFile <| pkg.dir / "native" / "analytic_light.h"
@@ -48,7 +50,7 @@ target native.o pkg : FilePath := do
   let hostOut := pkg.buildDir / "bin" / "sdl-host"
   IO.FS.createDirAll (pkg.buildDir / "bin")
   compileSdlHost (pkg.dir / "native" / "sdl_host.c").toString
-    (pkg.dir / "native" / "metal_backend.m").toString hostOut.toString
+    (pkg.dir / "native" / "metal_backend.m").toString (pkg.dir / "native" / "upscale.m").toString hostOut.toString
   -- Keep the SDK usable from both `-isysroot` and `-F.../Frameworks` lookups.
   buildO (pkg.buildDir / "native" / "native.o") src
     #["-I", leanInc, "-I/opt/homebrew/include/SDL2", "-D_THREAD_SAFE", "-isysroot", sdk]
@@ -71,12 +73,21 @@ target metal_backend.o pkg : FilePath := do
   buildO (pkg.buildDir / "native" / "metal_backend.o") src
     #["-isysroot", sdk] #["-O3", "-fobjc-arc", "-mcpu=apple-m1"] "/usr/bin/clang"
 
+/-- MetalFX upscaler (H50), opt-in, shared by the Lean FFI and `sdl-host`. -/
+target upscale.o pkg : FilePath := do
+  let src ← inputTextFile <| pkg.dir / "native" / "upscale.m"
+  let _hdr ← inputTextFile <| pkg.dir / "native" / "upscale.h"
+  let _mhdr ← inputTextFile <| pkg.dir / "native" / "metal_backend.h"
+  let sdk ← getMacSDK
+  buildO (pkg.buildDir / "native" / "upscale.o") src
+    #["-isysroot", sdk] #["-O3", "-fobjc-arc", "-mcpu=apple-m1"] "/usr/bin/clang"
+
 @[default_target]
 lean_exe pathtracer where
   root := `Main
-  moreLinkObjs := #[native.o, metal_backend.o, raster.o]
+  moreLinkObjs := #[native.o, metal_backend.o, raster.o, upscale.o]
   moreLinkArgs := #["-F", macSDK ++ "/System/Library/Frameworks", "-F", cltSDK ++ "/System/Library/Frameworks",
     "-L", macSDK ++ "/usr/lib", "-L", cltSDK ++ "/usr/lib",
-    "-L/opt/homebrew/lib", "-lSDL2", "-framework", "Metal",
+    "-L/opt/homebrew/lib", "-lSDL2", "-framework", "Metal", "-weak_framework", "MetalFX",
     "-framework", "Foundation", "-framework", "QuartzCore", "-framework", "Cocoa",
     "-framework", "IOKit", "-framework", "CoreVideo", "-lobjc"]

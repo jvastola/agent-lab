@@ -23,6 +23,10 @@ static uint32_t g_nlights = 0;   // NEE: the scene lists its lights first
 static char g_err[512];
 static int g_nee = 1;
 static float g_hist = 0;
+// H50 (MetalFX): opt-in auxiliary outputs; mode 0 = off (image identical to before).
+typedef struct { Cam prev; float jx, jy; uint32_t mode; float zfar; } AuxC;   // must match kernel.metal
+static AuxC g_aux;
+static id<MTLTexture> g_ctex, g_dtex, g_mtex;   // color RGBA8, depth R32F, motion RG16F (input size)
 static uint32_t g_ris = 0, g_spatial = 0, g_flags = 1;
 
 void mb_set_options(uint32_t ris, uint32_t spatial, uint32_t flags) { g_ris = ris; g_spatial = spatial; g_flags = flags; }
@@ -186,6 +190,55 @@ static void build_bvh(const float *prims, uint32_t count) {
   free(planes);
 }
 
+static void cam_from(Cam *c, const float cam[14]) {
+  for (int i = 0; i < 3; ++i) {
+    c->pos[i] = cam[i]; c->fwd[i] = cam[3 + i]; c->right[i] = cam[6 + i]; c->up[i] = cam[9 + i];
+  }
+  c->pos[3] = c->fwd[3] = c->right[3] = c->up[3] = 0;
+}
+
+static id<MTLTexture> make_tex(MTLPixelFormat f, uint32_t w, uint32_t h) {
+  MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:f width:w height:h mipmapped:NO];
+  d.storageMode = MTLStorageModePrivate;
+  d.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite | MTLTextureUsageRenderTarget;
+  return [g_dev newTextureWithDescriptor:d];
+}
+
+static void alloc_targets(uint32_t w, uint32_t h) {
+  g_w = w; g_h = h;
+  g_accum = [g_dev newBufferWithLength:(size_t)w * h * 16 options:MTLResourceStorageModePrivate];
+  g_out = [g_dev newBufferWithLength:(size_t)w * h * 4 options:MTLResourceStorageModeShared];
+  g_ids = [g_dev newBufferWithLength:(size_t)w * h * 4 options:MTLResourceStorageModePrivate];
+  g_ctex = make_tex(MTLPixelFormatRGBA8Unorm, w, h);
+  g_dtex = make_tex(MTLPixelFormatR32Float, w, h);
+  g_mtex = make_tex(MTLPixelFormatRG16Float, w, h);
+  // H46 reprojection buffers live here too, so a resize (upscaling renders at a different
+  // resolution) reallocates every per-pixel buffer together
+  g_accum2 = [g_dev newBufferWithLength:(size_t)w * h * 16 options:MTLResourceStorageModePrivate];
+  for (int i = 0; i < 2; ++i) {
+    g_gpos[i] = [g_dev newBufferWithLength:(size_t)w * h * 16 options:MTLResourceStorageModePrivate];
+    g_gnrm[i] = [g_dev newBufferWithLength:(size_t)w * h * 16 options:MTLResourceStorageModePrivate];
+  }
+  g_cur = 0; g_reproj_prev = 0;
+}
+
+const char *mb_resize(uint32_t w, uint32_t h) {
+  if (!g_dev) return "mb_resize before mb_init";
+  @autoreleasepool { alloc_targets(w, h); }
+  return NULL;
+}
+
+void mb_set_aux(uint32_t mode, float jx, float jy, const float prev_cam[14]) {
+  g_aux.mode = mode; g_aux.jx = jx; g_aux.jy = jy; g_aux.zfar = 400.0f;
+  if (prev_cam) cam_from(&g_aux.prev, prev_cam);
+}
+
+void *mb_device(void) { return (__bridge void *)g_dev; }
+void *mb_queue(void) { return (__bridge void *)g_q; }
+void *mb_color_tex(void) { return (__bridge void *)g_ctex; }
+void *mb_depth_tex(void) { return (__bridge void *)g_dtex; }
+void *mb_motion_tex(void) { return (__bridge void *)g_mtex; }
+
 const char *mb_init(const char *kernel_src, const float *prims, uint32_t count, uint32_t w, uint32_t h) {
   @autoreleasepool {
     g_dev = MTLCreateSystemDefaultDevice();
@@ -199,7 +252,8 @@ const char *mb_init(const char *kernel_src, const float *prims, uint32_t count, 
     g_pso = [g_dev newComputePipelineStateWithFunction:[lib newFunctionWithName:@"trace"] error:&err];
     if (!g_pso) { snprintf(g_err, sizeof g_err, "%s", err.localizedDescription.UTF8String); return g_err; }
     g_q = [g_dev newCommandQueue];
-    g_w = w; g_h = h; g_count = count;
+    g_count = count;
+    memset(&g_aux, 0, sizeof g_aux);
     const Prim *p = (const Prim *)prims;
     g_nlights = 0;  // length of the emissive prefix (same rule as Fast.countLights)
     while (g_nlights < count && (p[g_nlights].emit[0] != 0 || p[g_nlights].emit[1] != 0 || p[g_nlights].emit[2] != 0))
@@ -207,15 +261,7 @@ const char *mb_init(const char *kernel_src, const float *prims, uint32_t count, 
     g_scene = [g_dev newBufferWithBytes:prims length:sizeof(Prim) * count options:MTLResourceStorageModeShared];
     build_lightgrid(prims, count);
     build_bvh(prims, count);
-    g_accum = [g_dev newBufferWithLength:(size_t)w * h * 16 options:MTLResourceStorageModePrivate];
-    g_out = [g_dev newBufferWithLength:(size_t)w * h * 4 options:MTLResourceStorageModeShared];
-    g_accum2 = [g_dev newBufferWithLength:(size_t)w * h * 16 options:MTLResourceStorageModePrivate];
-    for (int i = 0; i < 2; ++i) {
-      g_gpos[i] = [g_dev newBufferWithLength:(size_t)w * h * 16 options:MTLResourceStorageModePrivate];
-      g_gnrm[i] = [g_dev newBufferWithLength:(size_t)w * h * 16 options:MTLResourceStorageModePrivate];
-    }
-    g_cur = 0; g_reproj_prev = 0;
-    g_ids = [g_dev newBufferWithLength:(size_t)w * h * 4 options:MTLResourceStorageModePrivate];
+    alloc_targets(w, h);
     g_movers = [g_dev newBufferWithLength:16 * 64 options:MTLResourceStorageModeShared];
   }
   return NULL;
@@ -224,10 +270,7 @@ const char *mb_init(const char *kernel_src, const float *prims, uint32_t count, 
 void mb_render(const float cam[14], uint32_t accum, uint32_t seed, uint32_t spp, uint32_t depth, float clamp_max) {
   @autoreleasepool {
     Cam c;
-    for (int i = 0; i < 3; ++i) {
-      c.pos[i] = cam[i]; c.fwd[i] = cam[3 + i]; c.right[i] = cam[6 + i]; c.up[i] = cam[9 + i];
-    }
-    c.pos[3] = c.fwd[3] = c.right[3] = c.up[3] = 0;
+    cam_from(&c, cam);
     Uni u = {g_w, g_h, seed, accum, spp, g_count, depth, (g_nee ? g_nlights : 0u), cam[12], cam[13], g_hist, clamp_max,
              g_ris, g_spatial, g_flags, g_nmov};
     // Reprojection: read last frame's accumulator (A or B), write the other; the first frame
@@ -268,6 +311,10 @@ void mb_render(const float cam[14], uint32_t accum, uint32_t seed, uint32_t spp,
     [enc setBuffer:g_gnrm[nxt] offset:0 atIndex:17];
     [enc setBuffer:g_gpos[g_cur] offset:0 atIndex:18];
     [enc setBuffer:g_gnrm[g_cur] offset:0 atIndex:19];
+    [enc setBytes:&g_aux length:sizeof g_aux atIndex:20];
+    [enc setTexture:g_ctex atIndex:0];
+    [enc setTexture:g_dtex atIndex:1];
+    [enc setTexture:g_mtex atIndex:2];
     [enc dispatchThreads:MTLSizeMake(g_w, g_h, 1) threadsPerThreadgroup:MTLSizeMake(16, 16, 1)];
     [enc endEncoding];
     [cb commit];

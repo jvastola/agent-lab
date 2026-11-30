@@ -7,6 +7,7 @@
 #include <string.h>
 #import <Metal/Metal.h>
 #include "metal_backend.h"
+#include "upscale.h"
 #include "mesh.h"
 #include "analytic_light.h"
 
@@ -492,6 +493,41 @@ lean_obj_res pt_read_rgba(uint32_t backend) {
   size_t n = (size_t)g_rw * g_rh * 4;
   lean_object* arr = lean_alloc_sarray(1, n, n);
   const void* src = backend == 1 ? mb_output() : (const void*)g_cout;
+  if (src) memcpy(lean_sarray_cptr(arr), src, n); else memset(lean_sarray_cptr(arr), 0, n);
+  return lean_io_result_mk_ok(arr);
+}
+
+// ------------------------------------------------- MetalFX upscaling (H50) --
+lean_obj_res pt_up_supported(void) { return lean_io_result_mk_ok(lean_box_uint32(up_supported())); }
+
+lean_obj_res pt_up_resize(uint32_t w, uint32_t h) {
+  const char *err = mb_resize(w, h);
+  g_rw = (int)w; g_rh = (int)h;
+  return err ? io_err(err) : io_unit();
+}
+
+lean_obj_res pt_up_aux(uint32_t mode, double jx, double jy, b_lean_obj_arg prev) {
+  float c[14];
+  int have = lean_sarray_size(prev) >= 14;
+  if (have) { double *s = lean_float_array_cptr(prev); for (int i = 0; i < 14; ++i) c[i] = (float)s[i]; }
+  mb_set_aux(mode, (float)jx, (float)jy, have ? c : NULL);
+  return io_unit();
+}
+
+lean_obj_res pt_up_create(uint32_t kind, uint32_t iw, uint32_t ih, uint32_t ow, uint32_t oh) {
+  const char *err = up_create((int)kind, iw, ih, ow, oh);
+  return err ? io_err(err) : io_unit();
+}
+
+lean_obj_res pt_up_run(double jx, double jy, double sx, double sy, uint32_t reset) {
+  const char *err = up_run((float)jx, (float)jy, (float)sx, (float)sy, (int)reset);
+  return err ? io_err(err) : io_unit();
+}
+
+lean_obj_res pt_up_read(uint32_t w, uint32_t h) {
+  size_t n = (size_t)w * h * 4;
+  lean_object* arr = lean_alloc_sarray(1, n, n);
+  const void* src = up_output();
   if (src) memcpy(lean_sarray_cptr(arr), src, n); else memset(lean_sarray_cptr(arr), 0, n);
   return lean_io_result_mk_ok(arr);
 }

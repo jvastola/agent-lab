@@ -65,6 +65,19 @@ per-pixel object-ID history reset). -/
 /-- H121: coplanar light grid for the Metal backend (1 = on, the default; 0 = lights in the BVH). -/
 @[extern "pt_metal_set_lightgrid"] opaque metalSetLightGrid (on : UInt32) : IO Unit
 
+/-! MetalFX upscaling (H50, `native/upscale.m`); all opt-in. -/
+
+/-- Bit 0: spatial scaler usable, bit 1: temporal scaler usable (0 = no MetalFX). -/
+@[extern "pt_up_supported"] opaque upSupported : IO UInt32
+/-- Change the Metal render target size (keeps pipeline and scene). -/
+@[extern "pt_up_resize"] opaque upResize (w h : UInt32) : IO Unit
+/-- mode: 1 fixed jitter, 2 depth+motion, 4 color texture. `prev` = last frame's camera (14 floats). -/
+@[extern "pt_up_aux"] opaque upAux (mode : UInt32) (jx jy : Float) (prev : @& FloatArray) : IO Unit
+/-- kind 1 spatial, 2 temporal. -/
+@[extern "pt_up_create"] opaque upCreate (kind inW inH outW outH : UInt32) : IO Unit
+@[extern "pt_up_run"] opaque upRun (jx jy mvSx mvSy : Float) (reset : UInt32) : IO Unit
+@[extern "pt_up_read"] opaque upRead (w h : UInt32) : IO ByteArray
+
 end PathTracer.FFI
 
 /-- H49: analytic unshadowed + stochastic shadow ratio in the C backend (0 off, 1 on). -/
