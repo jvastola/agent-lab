@@ -1,0 +1,8 @@
+id	title	owner	status	needs_gpu	validate
+H47	Raster G-buffer (sphere impostors) matches ray-cast primary hits	wA	PROPOSED	yes	validate/H47.sh
+H48	Raster primary pass cheaper than ray-cast and scales better with object count	wA	PROPOSED	yes	validate/H48.sh
+H52	Tessellated sphere converges to the analytic sphere (C backend)	wB	PROPOSED	no	validate/H52.sh
+H58	LOD DAG cut under monotone error is an exact cover (Lean)	wC	PROPOSED	no	validate/H58.sh
+H42	ReSTIR spatial reuse cuts direct-light rmse further at equal time (Metal)	wD	PROPOSED	yes	validate/H42.sh
+H49	Analytic unshadowed disk lighting + stochastic shadow ratio beats NEE on direct light (C)	wE	PROPOSED	no	validate/H49.sh
+H39	Coplanar light culling removes most light-intersection cost with many lights (C, then Metal)	wE	PROPOSED	no	validate/H39.sh
