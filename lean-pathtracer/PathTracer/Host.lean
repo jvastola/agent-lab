@@ -42,11 +42,11 @@ def parseNum (s : String) : Float :=
 
 /-- The 10-float input snapshot, mirroring `FFI.poll`'s layout. -/
 def zeroInput : FloatArray :=
-  FloatArray.mk (Array.replicate 12 0)
+  FloatArray.mk (Array.replicate 13 0)
 
 def parseInput (line : String) : FloatArray :=
   let nums := (line.splitOn " ").map parseNum
-  FloatArray.mk ((Array.range 12).map fun i => nums[i]?.getD 0)
+  FloatArray.mk ((Array.range 13).map fun i => nums[i]?.getD 0)
 
 /-- The directory holding this executable (`.lake/build/bin`), found via `IO.appPath`
 so the viewer works no matter which directory it is launched from. -/

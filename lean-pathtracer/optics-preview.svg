@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540">
+  <rect width="960" height="540" fill="#101827"/>
+  <text x="36" y="42" fill="#e8eef8" font-family="sans-serif" font-size="24" font-weight="bold">Geometric optics bench — layout preview</text>
+  <text x="36" y="68" fill="#9eacc2" font-family="sans-serif" font-size="14">Schematic only; current path tracer does not yet model refraction or grating diffraction.</text>
+  <path d="M70 285 H890" stroke="#ff4545" stroke-width="4" opacity=".85"/>
+  <path d="M70 278 l14 7 -14 7" fill="#ff4545"/>
+  <text x="72" y="260" fill="#ff8b8b" font-family="sans-serif" font-size="15">laser beam (+z)</text>
+  <rect x="70" y="260" width="42" height="50" rx="6" fill="#d63345" stroke="#ff9ba3" stroke-width="2"/>
+  <text x="58" y="340" fill="#e8eef8" font-family="sans-serif" font-size="14">Laser</text>
+  <path d="M280 205 Q330 285 280 365" fill="none" stroke="#55d9ff" stroke-width="9"/>
+  <text x="236" y="395" fill="#9deaff" font-family="sans-serif" font-size="16">Convex mirror</text>
+  <text x="241" y="416" fill="#9eacc2" font-family="sans-serif" font-size="12">outward reflecting face</text>
+  <path d="M475 205 Q420 285 475 365" fill="none" stroke="#f4c95d" stroke-width="9"/>
+  <text x="435" y="395" fill="#ffe08a" font-family="sans-serif" font-size="16">Concave mirror</text>
+  <text x="433" y="416" fill="#9eacc2" font-family="sans-serif" font-size="12">inward reflecting face</text>
+  <path d="M625 210 Q650 285 625 360 Q600 285 625 210Z" fill="#79bfff" fill-opacity=".45" stroke="#9dd4ff" stroke-width="3"/>
+  <text x="600" y="395" fill="#b5ddff" font-family="sans-serif" font-size="16">Lens</text>
+  <path d="M775 220 v130 M788 220 v130 M801 220 v130 M814 220 v130" stroke="#c58bff" stroke-width="3"/>
+  <text x="750" y="395" fill="#d9b8ff" font-family="sans-serif" font-size="16">Diffraction grating</text>
+  <path d="M815 285 l120 -78 M815 285 l120 -18 M815 285 l120 45" stroke="#c58bff" stroke-width="2" stroke-dasharray="7 6"/>
+  <text x="40" y="490" fill="#9eacc2" font-family="sans-serif" font-size="13">Key: blue = convex reflector · gold = concave reflector · cyan = lens · violet = grating orders (illustrative)</text>
+  <rect x="36" y="455" width="888" height="1" fill="#334155"/>
+</svg>

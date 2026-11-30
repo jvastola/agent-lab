@@ -95,7 +95,8 @@ def updateCamera (c : Camera) (inp : FloatArray) (dt : Float) : Camera × Bool :
 
 /-- Real-time viewer. With `maxFrames > 0` it runs that many frames on a fixed camera, prints fps
 with a render / readback / present breakdown, and quits (for measuring the viewer path, H11). -/
-def viewer (w h scale : Nat) (maxFrames : Nat := 0) (sceneName : String := "showcase") : IO Unit := do
+def viewer (w h scale : Nat) (maxFrames : Nat := 0) (sceneName : String := "showcase")
+    (bounceDepth : UInt32 := maxDepth) : IO Unit := do
   -- `showcase` animates (orange ball); P pauses. While animating, C and Metal keep a
   -- rolling 32-sample history instead of resetting every frame; Lean resets.
   let animated := sceneName != "cornell"
@@ -118,6 +119,7 @@ def viewer (w h scale : Nat) (maxFrames : Nat := 0) (sceneName : String := "show
   let mut cam : Camera := {}
   let mut backend := Backend.metal
   let mut spp := 1
+  let mut liveDepth := bounceDepth
   let mut autoSpp := true    -- Metal: adapt spp/frame to hold ~60 fps (more samples per frame = less early noise)
   let mut samples := 0       -- samples per pixel accumulated since the last reset
   let mut accum := 0
@@ -142,6 +144,11 @@ def viewer (w h scale : Nat) (maxFrames : Nat := 0) (sceneName : String := "show
     let newBackend := if b == 1 then some Backend.metal else if b == 2 then some .c
       else if b == 3 then some .lean else none
     let sppD := inp[7]!
+    if inp[12]! != 0 then
+      liveDepth := (liveDepth.toInt32 + inp[12]!.toInt32).toUInt32
+      liveDepth := max 1 (min 16 liveDepth)
+      accum := 0
+      samples := 0
     if sppD != 0 then autoSpp := false
     spp := if sppD > 0 then min 64 (spp * 2) else if sppD < 0 then max 1 (spp / 2) else spp
     -- spp changes need no reset: the kernel weights the accumulator by sample count
@@ -190,10 +197,10 @@ def viewer (w h scale : Nat) (maxFrames : Nat := 0) (sceneName : String := "show
     let t0 ← IO.monoNanosNow
     if backend == .metal then
       -- render + present happen in the host; counted as render time
-      inp ← Host.metalFrame host camBuf accum.toUInt32 seed.toUInt32 spp.toUInt32 maxDepth clampMax
+      inp ← Host.metalFrame host camBuf accum.toUInt32 seed.toUInt32 spp.toUInt32 liveDepth clampMax
         (if animating then 32 else 0)
     else if backend == .c then
-      cRender camBuf accum.toUInt32 seed.toUInt32 spp.toUInt32 maxDepth
+      cRender camBuf accum.toUInt32 seed.toUInt32 spp.toUInt32 liveDepth
     let t1 ← IO.monoNanosNow
     let img? ← match backend with
     | .metal => pure none

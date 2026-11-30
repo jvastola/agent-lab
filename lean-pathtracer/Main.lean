@@ -5,7 +5,7 @@ import PathTracer.Mesh
 open PathTracer
 
 def usage : String := "usage:
-  pathtracer [view] [W H] [scale] [--frames N] [--scene cornell|showcase]  real-time viewer (default showcase, animated; P pauses)
+  pathtracer [view] [W H] [scale] [--frames N] [--scene NAME] [--depth B]  real-time viewer
   pathtracer bench [W H] [secs] [spp] [bands]  headless benchmark (+ screenshots at spp; Lean bands, default 16)
   pathtracer check [W H SPP] [--no-metal] [--no-nee]  assert Metal, C and Lean agree (tile means, tol 1.5); --no-metal: C vs Lean only
   pathtracer quality [W H]            MSE vs spp, C/Lean x NEE on/off (CSV; equal-quality harness)
@@ -65,4 +65,7 @@ def main (args : List String) : IO Unit := do
     let sceneName := match args.dropWhile (· != "--scene") with
       | _ :: n :: _ => n
       | _ => "showcase"
-    App.viewer (nums[0]?.getD 640) (nums[1]?.getD 360) (nums[2]?.getD 2) frames sceneName
+    let depth := match args.dropWhile (· != "--depth") with
+      | _ :: n :: _ => (n.toNat?.getD 5).toUInt32
+      | _ => 5
+    App.viewer (nums[0]?.getD 640) (nums[1]?.getD 360) (nums[2]?.getD 2) frames sceneName depth

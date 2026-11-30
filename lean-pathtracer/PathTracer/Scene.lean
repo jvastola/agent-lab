@@ -166,9 +166,25 @@ def manyLights (n : Nat) (t : Float := 0) : Scene :=
     sphere (bx, by_, bz) 7 (0.9, 0.45, 0.1) (0, 0, 0)
   ])
 
+/-- A compact geometric optics bench: collimated-looking laser emitter, curved
+mirror (sphere), a plano-convex lens represented by a clear dielectric proxy,
+and a grating represented as a specular steering surface. The current renderer
+does not refract or split rays; this scene is a layout/transport preview. -/
+def optics : Scene := Scene.ofRows [
+  -- Red laser aperture aimed down the optical axis (+z), plus a broad white
+  -- inspection light so the optical bench and elements remain visible.
+  disk (50, 40, 5) (0, 0, 1) 3 (90, 2, 1),
+  disk (50, 100, 75) (0, -1, 0) 24 (3, 3, 3),
+  plane (0, 0, -1) (-150) (0.02, 0.02, 0.02),
+  sphere (50, 40, 95) 28 (0.98, 0.98, 0.98) (0, 0, 0) (mirror := true),
+  sphere (50, 40, 65) 13 (0.8, 0.9, 1.0) (0, 0, 0) (mirror := true),
+  plane (0, 0, -1) (-35) (0.9, 0.75, 0.2)
+]
+
 /-- Scenes by name (CLI `--scene`): `cornell`, `showcase`, or `lights<N>` (e.g. `lights32`). -/
 def sceneNamed (name : String) (t : Float := 0) : Scene :=
   if name == "cornell" then cornell
+  else if name == "optics" then optics
   else if name.startsWith "lights" then manyLights ((name.drop 6).toNat?.getD 32) t
   else showcase t
 

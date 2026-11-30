@@ -166,7 +166,7 @@ int main(int argc, char **argv) {
     SDL_RenderCopy(g_ren, g_tex, NULL, NULL);
     SDL_RenderPresent(g_ren);
 
-    double v[12] = {0};
+    double v[13] = {0};
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
       switch (e.type) {
@@ -189,6 +189,8 @@ int main(int argc, char **argv) {
             case SDLK_r: v[8] = 1; break;
             case SDLK_p: v[10] = 1; break;   // pause / resume animation
             case SDLK_l: v[11] = 1; break;   // toggle RIS light sampling
+            case SDLK_EQUALS: case SDLK_PLUS: v[12] = 1; break; // increase path depth
+            case SDLK_MINUS: v[12] = -1; break; // decrease path depth
             default: break;
           }
           break;
@@ -202,8 +204,8 @@ int main(int argc, char **argv) {
     v[4] += 12.0 * ((double)k[SDL_SCANCODE_RIGHT] - k[SDL_SCANCODE_LEFT]);
     v[5] += 12.0 * ((double)k[SDL_SCANCODE_DOWN] - k[SDL_SCANCODE_UP]);
     v[9] = (double)(k[SDL_SCANCODE_LSHIFT] || k[SDL_SCANCODE_RSHIFT]);
-    printf("%g %g %g %g %g %g %g %g %g %g %g %g\n",
-           v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10], v[11]);
+    printf("%g %g %g %g %g %g %g %g %g %g %g %g %g\n",
+           v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10], v[11], v[12]);
   }
   free(g_px);
   SDL_Quit();
