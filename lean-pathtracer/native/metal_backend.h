@@ -37,3 +37,18 @@ void mb_set_bvh(int on);
 
 // Last frame as w*h RGBA8 (CPU-visible shared memory; no copy).
 const void *mb_output(void);
+
+// ---- H50: MetalFX support (opt-in; defaults leave the image unchanged) ----
+// Change the render target size (keeps the pipeline and scene). NULL on success.
+const char *mb_resize(uint32_t w, uint32_t h);
+// mode bit0: fixed sub-pixel jitter (jx, jy in pixels, -0.5..0.5) for all samples instead of random;
+// bit1: write primary-hit depth (R32F, view z / 400) and motion (RG16F, pixels to the previous
+// frame's projection of the same point; `prev_cam` = last frame's camera) textures;
+// bit2: also write the tone-mapped color to a texture. prev_cam may be NULL. mode 0 = off.
+void mb_set_aux(uint32_t mode, float jx, float jy, const float prev_cam[14]);
+// Objective-C objects as opaque pointers (owned by the backend; valid until the next resize/init).
+void *mb_device(void);
+void *mb_queue(void);
+void *mb_color_tex(void);
+void *mb_depth_tex(void);
+void *mb_motion_tex(void);

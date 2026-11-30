@@ -10,6 +10,11 @@ struct Cam  { float4 pos; float4 fwd; float4 right; float4 up; };    // pos.w un
 struct Uni  { uint w, h, seed, accum, spp, count, maxDepth, light; float tanHalf, aspect, p0, p1;
               uint ris, spatial, flags, nmov; };   // nmov = moving-sphere bounds in buffer 6
 
+// H50 (MetalFX): opt-in extra outputs. mode bit0 = fixed sub-pixel jitter (jx, jy in pixels) for
+// every sample, bit1 = write primary-hit depth and motion vectors, bit2 = write the tone-mapped
+// color to a texture. mode 0 leaves the image bit-identical to the original kernel.
+struct Aux  { Cam prev; float jx, jy; uint mode; float zfar; };
+
 static inline uint pcg(uint s) {
   uint st = s * 747796405u + 2891336453u;
   uint w = ((st >> ((st >> 28u) + 4u)) ^ st) * 277803737u;
@@ -155,6 +160,10 @@ kernel void trace(const device Prim* scene [[buffer(0)]],
                   const device BNode* nodes [[buffer(8)]],
                   const device uint* bidx [[buffer(9)]],
                   const device uint* bplanes [[buffer(10)]],
+                  constant Aux& aux [[buffer(11)]],
+                  texture2d<float, access::write> colTex [[texture(0)]],
+                  texture2d<float, access::write> depthTex [[texture(1)]],
+                  texture2d<float, access::write> motTex [[texture(2)]],
                   uint2 gid [[thread_position_in_grid]]) {
   if (gid.x >= u.w || gid.y >= u.h) return;
   uint pix = gid.y * u.w + gid.x;
@@ -195,11 +204,14 @@ kernel void trace(const device Prim* scene [[buffer(0)]],
   }
   uint spp = boost ? u.spp * 4u : u.spp;
   float3 sum = 0.0f;
+  float zdep = 1.0f; float2 mv = 0.0f;
   for (uint s = 0; s < spp; ++s) {
     uint rng = pcg(pix ^ pcg(u.seed + s * 7919u));
     uint r1 = pcg(rng), r2 = pcg(r1); rng = r2;
-    float sx = ((float(gid.x) + toUnit(r1)) / float(u.w) * 2.0f - 1.0f) * u.aspect * u.tanHalf;
-    float sy = (1.0f - (float(gid.y) + toUnit(r2)) / float(u.h) * 2.0f) * u.tanHalf;
+    float jx = toUnit(r1), jy = toUnit(r2);
+    if (aux.mode & 1u) { jx = 0.5f + aux.jx; jy = 0.5f + aux.jy; }
+    float sx = ((float(gid.x) + jx) / float(u.w) * 2.0f - 1.0f) * u.aspect * u.tanHalf;
+    float sy = (1.0f - (float(gid.y) + jy) / float(u.h) * 2.0f) * u.tanHalf;
     float3 o = cam.pos.xyz;
     float3 d = normalize(cam.fwd.xyz + sx * cam.right.xyz + sy * cam.up.xyz);
     float3 T = 1.0f, L = 0.0f; bool spec = true;
@@ -209,6 +221,19 @@ kernel void trace(const device Prim* scene [[buffer(0)]],
       if (bk < 0) break;
       const device Prim& p = scene[bk];
       float3 hp = o + best * d;
+      if (depth == 0 && s == 0 && (aux.mode & 2u)) {
+        // primary hit: view-space depth and the pixel displacement to last frame's camera
+        float3 vc = hp - cam.pos.xyz;
+        float zc = dot(vc, cam.fwd.xyz);
+        zdep = clamp(zc / aux.zfar, 0.0f, 1.0f);
+        float3 vp = hp - aux.prev.pos.xyz;
+        float zp = max(dot(vp, aux.prev.fwd.xyz), 1e-3f);
+        float pxp = (dot(vp, aux.prev.right.xyz) / zp / (u.aspect * u.tanHalf) * 0.5f + 0.5f) * float(u.w);
+        float pyp = (0.5f - dot(vp, aux.prev.up.xyz) / zp / u.tanHalf * 0.5f) * float(u.h);
+        float pxc = (dot(vc, cam.right.xyz) / zc / (u.aspect * u.tanHalf) * 0.5f + 0.5f) * float(u.w);
+        float pyc = (0.5f - dot(vc, cam.up.xyz) / zc / u.tanHalf * 0.5f) * float(u.h);
+        mv = float2(pxp - pxc, pyp - pyc);   // current -> previous, in input pixels
+      }
       float3 n = p.a.x == 0.0f ? (hp - p.c.xyz) / p.a.z : p.n.xyz;
       if (dot(n, d) > 0.0f) n = -n;
       if (spec || p.a.y == 1.0f) L += T * p.emit.xyz;
@@ -295,4 +320,9 @@ kernel void trace(const device Prim* scene [[buffer(0)]],
   accum[pix] = acc;
   float3 c = sqrt(clamp(acc.xyz / acc.w, 0.0f, 1.0f)) * 255.0f + 0.5f;
   out[pix] = uint(c.x) | (uint(c.y) << 8) | (uint(c.z) << 16) | 0xFF000000u;
+  if (aux.mode & 4u) colTex.write(float4(floor(c) / 255.0f, 1.0f), gid);
+  if (aux.mode & 2u) {
+    depthTex.write(float4(zdep, 0, 0, 0), gid);
+    motTex.write(float4(mv.x, mv.y, 0, 0), gid);
+  }
 }

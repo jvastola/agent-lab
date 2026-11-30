@@ -2,6 +2,7 @@ import PathTracer.AnalyticBench
 import PathTracer.App
 import PathTracer.Mesh
 import PathTracer.Raster
+import PathTracer.Upscale
 
 open PathTracer
 
@@ -19,6 +20,7 @@ def usage : String := "usage:
   pathtracer h39 [W H]                H39: light-grid culling A/B, C backend (lightBench)
   pathtracer render [W H SPP] [out.ppm]  original verified offline renderer
   pathtracer raster [W H] [--cpu]  G-buffer raster vs ray-cast IDs + timings (H47/H48)
+  pathtracer upscale [W H] [--rounds R] [--mvneg] [--jxneg] [--jyneg]  H50: MetalFX spatial/temporal upscaling vs native
   pathtracer h52 [W H SPP]  tessellated-vs-analytic sphere convergence (H52, C backend)"
 
 def main (args : List String) : IO Unit := do
@@ -42,6 +44,16 @@ def main (args : List String) : IO Unit := do
       (useNee := !args.contains "--no-nee")
     if code != 0 then IO.Process.exit code.toUInt8
   | some "raster" => App.raster (nums[0]?.getD 640) (nums[1]?.getD 360) (args.contains "--cpu")
+  | some "upscale" =>
+    let rounds := match args.dropWhile (· != "--rounds") with
+      | _ :: n :: _ => n.toNat?.getD 3
+      | _ => 3
+    let flip : App.Flip := { mv := if args.contains "--mvneg" then -1 else 1,
+                             jx := if args.contains "--jxneg" then -1 else 1,
+                             jy := if args.contains "--jyneg" then -1 else 1 }
+    let nums := (args.takeWhile (· != "--rounds")).filterMap String.toNat?
+    let code ← App.upscale (nums[0]?.getD 640) (nums[1]?.getD 360) rounds flip
+    if code != 0 then IO.Process.exit code.toUInt8
   | some "h52" =>
     let code ← PathTracer.Mesh.h52 (nums[0]?.getD 320) (nums[1]?.getD 180) (nums[2]?.getD 256)
     if code != 0 then IO.Process.exit code.toUInt8
