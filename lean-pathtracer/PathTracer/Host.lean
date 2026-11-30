@@ -1,0 +1,100 @@
+/-! SDL host subprocess client.
+
+The window lives in `sdl-host` (a plain C program whose `main` runs on the
+true OS main thread, which SDL2/Cocoa requires). Lean spawns it and drives it
+over pipes; see `native/sdl_host.c` for the protocol. -/
+
+namespace PathTracer.Host
+
+/-- Read exactly `n` bytes (a single `Handle.read` may return short). -/
+def readExactly (h : IO.FS.Handle) (n : Nat) : IO ByteArray := do
+  let mut out := ByteArray.emptyWithCapacity n
+  while out.size < n do
+    let chunk ← h.read ((n - out.size).toUSize)
+    if chunk.isEmpty then
+      throw (IO.userError "sdl-host closed the pipe")
+    out := out ++ chunk
+  return out
+
+/-- Write all of `buf` in bounded chunks (pipes take short writes). -/
+def writeAll (h : IO.FS.Handle) (buf : ByteArray) : IO Unit := do
+  let mut off := 0
+  while off < buf.size do
+    let step := min 32768 (buf.size - off)
+    h.write (buf.extract off (off + step))
+    off := off + step
+
+/-- Read one `'\n'`-terminated line. -/
+def readLine (h : IO.FS.Handle) : IO String := do
+  let mut bs := ByteArray.empty
+  while true do
+    let c ← readExactly h 1
+    if c[0]! == '\n'.toNat.toUInt8 then break
+    bs := bs.push c[0]!
+  return String.fromUTF8! bs
+
+/-- Parse one host number. The host only ever sends integral values (`%g`). -/
+def parseNum (s : String) : Float :=
+  let head := (s.splitOn ".").head?.getD s
+  match head.toInt? with
+  | some i => i.toFloat
+  | none => 0
+
+/-- The 10-float input snapshot, mirroring `FFI.poll`'s layout. -/
+def zeroInput : FloatArray :=
+  FloatArray.mk (Array.replicate 10 0)
+
+def parseInput (line : String) : FloatArray :=
+  let nums := (line.splitOn " ").map parseNum
+  FloatArray.mk ((Array.range 10).map fun i => nums[i]?.getD 0)
+
+/-- The directory holding this executable (`.lake/build/bin`), found via `IO.appPath`
+so the viewer works no matter which directory it is launched from. -/
+def binDir : IO System.FilePath := do
+  return (← IO.appPath).parent.getD "."
+
+/-- A project file such as `native/kernel.metal`: looked up relative to the project
+root (`bin/../../..`), falling back to the current directory. -/
+def projectFile (rel : System.FilePath) : IO System.FilePath := do
+  let root := (← binDir) / ".." / ".." / ".."
+  let p := root / rel
+  return if ← p.pathExists then p else rel
+
+structure Session where
+  stdin : IO.FS.Handle
+  stdout : IO.FS.Handle
+
+/-- Spawn the `sdl-host` window helper, which `lake build` puts next to this executable. -/
+def spawn (w h scale : Nat) (title : String) : IO Session := do
+  let host := (← binDir) / "sdl-host"
+  unless (← host.pathExists) do
+    throw (IO.userError s!"sdl-host missing at {host}; run `lake build` in lean-pathtracer/")
+  let child ← IO.Process.spawn { cmd := host.toString, args := #[toString w, toString h, toString scale, title], stdin := .piped, stdout := .piped, stderr := .inherit }
+  return ⟨child.stdin, child.stdout⟩
+
+/-- Present one RGBA frame; the host replies with the next input snapshot. -/
+def present (s : Session) (img : ByteArray) : IO FloatArray := do
+  let mut msg := ByteArray.emptyWithCapacity (1 + img.size)
+  msg := msg.push 'F'.toNat.toUInt8
+  msg := msg ++ img
+  writeAll s.stdin msg
+  s.stdin.flush   -- Lean handles are buffered: without this the frame never leaves and both sides deadlock
+  return parseInput (← readLine s.stdout)
+
+/-- Retitle the window (no reply). -/
+def setTitle (s : Session) (t : String) : IO Unit := do
+  let bs := t.toUTF8
+  let lo := (bs.size &&& 0xFF).toUInt8
+  let hi := ((bs.size >>> 8) &&& 0xFF).toUInt8
+  let mut msg := ByteArray.emptyWithCapacity (3 + bs.size)
+  msg := ((msg.push 'T'.toNat.toUInt8).push lo).push hi
+  msg := msg ++ bs
+  writeAll s.stdin msg
+  s.stdin.flush
+
+/-- Tell the host to exit. -/
+def quit (s : Session) : IO Unit := do
+  writeAll s.stdin (ByteArray.empty.push 'Q'.toNat.toUInt8)
+  s.stdin.flush
+
+end PathTracer.Host

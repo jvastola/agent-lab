@@ -1,5 +1,6 @@
 import PathTracer.Fast
 import PathTracer.FFI
+import PathTracer.Host
 import PathTracer.Render
 
 namespace PathTracer.App
@@ -70,7 +71,7 @@ deriving BEq, Inhabited
 def Backend.name : Backend → String
   | .metal => "metal (GPU)" | .c => "C (CPU, 8 threads)" | .lean => "pure Lean (CPU, tasks)"
 
-def kernelSrc : IO String := IO.FS.readFile "native/kernel.metal"
+def kernelSrc : IO String := do IO.FS.readFile (← Host.projectFile "native/kernel.metal")
 
 def maxDepth : UInt32 := 5
 
@@ -93,7 +94,9 @@ def updateCamera (c : Camera) (inp : FloatArray) (dt : Float) : Camera × Bool :
 
 def viewer (w h scale : Nat) : IO Unit := do
   let s := cornell
-  windowOpen w.toUInt32 h.toUInt32 scale.toUInt32 "Lean path tracer"
+  -- The window lives in the sdl-host helper (plain C, true main thread);
+  -- this process only renders and pipes RGBA frames to it.
+  let host ← Host.spawn w h scale "Lean path tracer"
   metalInit (← kernelSrc) s.data w.toUInt32 h.toUInt32
   cInit s.data w.toUInt32 h.toUInt32
   IO.println "controls: drag mouse / arrows = look, WASD = move, Q/E = down/up, shift = fast"
@@ -108,9 +111,8 @@ def viewer (w h scale : Nat) : IO Unit := do
   let mut last ← IO.monoNanosNow
   let mut statT := last
   let mut statFrames := 0
+  let mut inp := Host.zeroInput
   repeat
-    let inp ← poll
-    if inp[0]! > 0 then break
     let now ← IO.monoNanosNow
     let dt := (now - last).toFloat / 1e9
     last := now
@@ -124,13 +126,15 @@ def viewer (w h scale : Nat) : IO Unit := do
     if moved || inp[8]! > 0 || sppD != 0 || newBackend.isSome then accum := 0
     if let some nb := newBackend then backend := nb
     let camBuf := cam.toBuffer aspect
-    match backend with
-    | .metal => metalRender camBuf accum.toUInt32 seed.toUInt32 spp.toUInt32 maxDepth; presentMetal
-    | .c => cRender camBuf accum.toUInt32 seed.toUInt32 spp.toUInt32 maxDepth; presentC
-    | .lean =>
-      let (st, img) := leanSt.frame s camBuf w h accum seed spp
+    let img ← match backend with
+    | .metal => do metalRender camBuf accum.toUInt32 seed.toUInt32 spp.toUInt32 maxDepth; readRGBA 1
+    | .c => do cRender camBuf accum.toUInt32 seed.toUInt32 spp.toUInt32 maxDepth; readRGBA 2
+    | .lean => do
+      let (st, im) := leanSt.frame s camBuf w h accum seed spp
       leanSt := st
-      presentRGBA img
+      pure im
+    inp ← Host.present host img
+    if inp[0]! > 0 then break
     accum := accum + 1
     seed := seed + 1
     statFrames := statFrames + 1
@@ -138,9 +142,10 @@ def viewer (w h scale : Nat) : IO Unit := do
     if el > 0.5 then
       let fps := statFrames.toFloat / el
       let ms := fps * (w * h * spp).toFloat / 1e6
-      setTitle s!"{backend.name} | {w}x{h} | {fps.round} fps | {ms.round} Msamples/s | {spp} spp/frame | {accum * spp} spp total"
+      Host.setTitle host s!"{backend.name} | {w}x{h} | {fps.round} fps | {ms.round} Msamples/s | {spp} spp/frame | {accum * spp} spp total"
       statT := now
       statFrames := 0
+  Host.quit host
 
 /-! ## Headless benchmark -/
 

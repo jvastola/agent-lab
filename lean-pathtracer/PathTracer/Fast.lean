@@ -24,6 +24,8 @@ def offset : Float := 1e-3
 def tenth : Float := 0.1
 def twoPi : Float := 6.283185307179586
 def pi : Float := 3.141592653589793
+def one : Float := 1.0
+def two : Float := 2.0
 
 /-- Ray-primitive distance, or 0 for a miss. -/
 @[inline] def isect (s : Scene) (k : Fin s.count) (ox oy oz dx dy dz : Float) : Float :=
@@ -104,7 +106,7 @@ shadow ray is clear. `pir2 = πR²` is the reciprocal of the uniform-point pdf. 
   let ux := ay * lnz
   let uy := -ax * lnz
   let uz := ax * lny - ay * lnx
-  let ul := 1 / Float.sqrt (ux * ux + uy * uy + uz * uz)
+  let ul := one / Float.sqrt (ux * ux + uy * uy + uz * uz)
   let ux := ux * ul
   let uy := uy * ul
   let uz := uz * ul
@@ -202,7 +204,7 @@ def radiance (s : Scene) (img : FloatArray) (i : Nat) (rng : UInt32) (depth : Na
         let ux := ay * nz
         let uy := -ax * nz
         let uz := ax * ny - ay * nx
-        let ul := 1 / Float.sqrt (ux * ux + uy * uy + uz * uz)
+        let ul := one / Float.sqrt (ux * ux + uy * uy + uz * uz)
         let ux := ux * ul
         let uy := uy * ul
         let uz := uz * ul
@@ -211,7 +213,7 @@ def radiance (s : Scene) (img : FloatArray) (i : Nat) (rng : UInt32) (depth : Na
         let vz := nx * uy - ny * ux
         let a := Float.cos phi * sq
         let b := Float.sin phi * sq
-        let c := Float.sqrt (1 - u2)
+        let c := Float.sqrt (one - u2)
         radiance s img i b2 depth light pir2 (Transport.countNextHit .diffuse) ox oy oz
           (a * ux + b * vx + c * nx) (a * uy + b * vy + c * ny) (a * uz + b * vz + c * nz)
           tr tg tb lr lg lb
@@ -253,27 +255,30 @@ def renderBand (s : Scene) (cam : FloatArray) (w h y0 y1 seed spp : Nat)
   -- `j` counts samples; `k` the sample within the pixel; `x`/`y` the pixel;
   -- `ywx = y * w + x` (global pixel id for the RNG, matches the C backend);
   -- `i = 3 * p` the band-local float index.
-  let rec loop (j k x y : Nat) (ywx : UInt32) (i : Nat) (img : FloatArray) : FloatArray :=
+  -- `kf`/`xf`/`yf` mirror `k`/`x`/`y` as `UInt32`/`Float` so no `Nat → Float`
+  -- conversion (GMP bignum work) happens per sample; they advance incrementally.
+  let rec loop (j k x y : Nat) (ywx : UInt32) (kf : UInt32) (xf yf : Float) (i : Nat)
+      (img : FloatArray) : FloatArray :=
     if j < n then
-      let rng := pcg (ywx ^^^ pcg (seed32 + k.toUInt32 * 7919))
+      let rng := pcg (ywx ^^^ pcg (seed32 + kf * 7919))
       let r1 := pcg rng
       let r2 := pcg r1
-      let sx := ((x.toFloat + toUnit r1) / wf * 2 - 1) * asp * th
-      let sy := (1 - (y.toFloat + toUnit r2) / hf * 2) * th
+      let sx := ((xf + toUnit r1) / wf * two - one) * asp * th
+      let sy := (one - (yf + toUnit r2) / hf * two) * th
       let dx := fx + sx * rx + sy * ux
       let dy := fy + sx * ry + sy * uy
       let dz := fz + sx * rz + sy * uz
-      let il := 1 / Float.sqrt (dx * dx + dy * dy + dz * dz)
+      let il := one / Float.sqrt (dx * dx + dy * dy + dz * dz)
       let img := radiance s img i r2 maxDepth light pir2 (Transport.countNextHit .camera) cpx cpy cpz (dx * il) (dy * il) (dz * il)
         1 1 1 0 0 0
       let k := k + 1
-      if k < spp then loop (j + 1) k x y ywx i img
+      if k < spp then loop (j + 1) k x y ywx (kf + 1) xf yf i img
       else
         let x := x + 1
-        if x < w then loop (j + 1) 0 x y (ywx + 1) (i + 3) img
-        else loop (j + 1) 0 0 (y + 1) (ywx + 1) (i + 3) img
+        if x < w then loop (j + 1) 0 x y (ywx + 1) 0 (xf + one) yf (i + 3) img
+        else loop (j + 1) 0 0 (y + 1) (ywx + 1) 0 0 (yf + one) (i + 3) img
     else img
   termination_by n - j
-  loop 0 0 0 y0 ((y0 * w).toUInt32) 0 img
+  loop 0 0 0 y0 ((y0 * w).toUInt32) 0 0 y0.toFloat 0 img
 
 end PathTracer.Fast
