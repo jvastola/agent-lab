@@ -1,0 +1,2770 @@
+# Codex conversation
+
+## User
+
+can we adjust the path tracer to better match Does path tracing work to simulate optics like a pancake lens or homographic waveguide. we can have a path tracing variant that better sets up a scene for realistic photons with convext mirrors and simulated lastes with like diffraction gratings
+
+## Assistant
+
+I’ll inspect the project’s path tracer and scene setup, then make the smallest focused changes to support optics experiments with convex mirrors, lasers, and diffraction gratings.
+
+## Activity
+
+    $ rg -n "path.?trac|tracer|ray|photon|mirror|grating|waveguide|lens" .
+    ./glitch_reality2.py:106:out = bytearray()
+    ./README.md:45:- `haskell/test/Spec.hs` — offline tests mirroring the pytest suite.
+    ./README.md:51:`lean-pathtracer/` is a minimal verified path tracer. See its README.
+    ./README.md:54:cd lean-pathtracer && lake build && lake exe pathtracer
+    ./glitch_reality5.py:128:out=bytearray()
+    ./glitch_reality.py:4:px = bytearray()
+    ./glitch_reality4.py:90:out=bytearray()
+    ./lean-pathtracer/NEXTGEN.md:4:GPU-driven culling, visibility buffers, cluster ray tracing, MetalFX), mapped onto this renderer and
+    ./lean-pathtracer/NEXTGEN.md:22:| Metal ray tracing (`MTLAccelerationStructure`) | Available; **hardware** ray tracing arrived with M3, so on M1 it runs in software | Compare against our own compute BVH (H55) |
+    ./lean-pathtracer/NEXTGEN.md:67:- Rays can't use a per-pixel LOD cut. Options: a fixed coarse-cut BVH for secondary rays (Unreal's
+    ./lean-pathtracer/NEXTGEN.md:68:  fallback-mesh approach), or cluster-level acceleration structures with per-ray LOD (the direction
+    ./lean-pathtracer/NEXTGEN.md:70:- **Bias contract:** primary visibility at full detail (visibility buffer); secondary rays on a
+    ./lean-pathtracer/NEXTGEN.md:85:| H55 | Our compute BVH vs `MTLAccelerationStructure` on M1 (software ray tracing) | Same mesh, rays/s | Apple's wins on large meshes; ours is competitive on small ones |
+    ./lean-pathtracer/NEXTGEN.md:86:| H56 | Coarse-cut secondary rays (Phase 9) add < 1 level of converged bias | Converged full-detail vs coarse-cut secondary | < 1 level away from contact regions |
+    ./lean-pathtracer/NEXTGEN.md:103:(shadows are ray-traced, which is exact for area lights), D3D12 work graphs (no direct Metal
+    ./glitch_reality3.py:10:    # wall gradient pale blue-gray to warm floor
+    ./glitch_reality3.py:86:out=bytearray()
+    ./glitch_reality6.py:93:out=bytearray()
+    ./metasubagentpathtracing.txt:5:can you fix this . the chat left off /Users/jv/projects/agent-lab/lean-pathtracer/pathtracerstart.txt
+    ./metasubagentpathtracing.txt:9:Fixing your path tracer — grabbing where the chat left off.
+    ./metasubagentpathtracing.txt:13:    $ cat "/Users/jv/projects/agent-lab/lean-pathtracer/pathtracerstart.txt"; echo "---LIST---"; ls -R "/Users/jv/projects/agent-lab/lean-pathtracer" | head -n 100
+    ./metasubagentpathtracing.txt:16:     ▝▝   ▝▝   ~/projects/agent-lab/lean-pathtracer
+    ./metasubagentpathtracing.txt:20:      optimized path tracer demo
+    ./metasubagentpathtracing.txt:31:    ⏺ Bash(mkdir -p /Users/jv/projects/agent-lab/lean-pathtracer/PathTracer && cd
+    ./metasubagentpathtracing.txt:32:          /Users/jv/projects/agent-lab/lean-pathtracer && echo
+    ./metasubagentpathtracing.txt:38:           1 +name = "pathtracer"
+    ./metasubagentpathtracing.txt:40:           3 +defaultTargets = ["pathtracer"]
+    ./metasubagentpathtracing.txt:46:           9 +name = "pathtracer"
+    ./metasubagentpathtracing.txt:70:           4 # A small Monte Carlo path tracer
+    ./metasubagentpathtracing.txt:94:      ⎿  info: pathtracer: no previous manifest, creating one from scratch
+    ./metasubagentpathtracing.txt:102:          4 + "name": "pathtracer",
+    ./metasubagentpathtracing.txt:123:          149 +  Fin.foldl h (fun (bytes : ByteArray) y =>
+    ./metasubagentpathtracing.txt:124:          150 +    Fin.foldl w (fun (bytes : ByteArray) x =>
+    ./metasubagentpathtracing.txt:198:          64    ⟨⟨30, 16, 60⟩, 16, ⟨0.999, 0.999, 0.999⟩, .zero, .mirror⟩,
+    ./metasubagentpathtracing.txt:199:                    -- mirror ball
+    ./metasubagentpathtracing.txt:233:          # lean-pathtracer…)
+    ./metasubagentpathtracing.txt:234:      ⎿  lean-pathtracer
+    ./metasubagentpathtracing.txt:235:         lean-pathtracer/lean-toolchain
+    ./metasubagentpathtracing.txt:236:         lean-pathtracer/out.ppm
+    ./metasubagentpathtracing.txt:239:          45  - `haskell/test/Spec.hs` — offline tests mirroring the pytest s
+    ./metasubagentpathtracing.txt:248:          51 +`lean-pathtracer/` is a minimal verified path tracer. See its R
+    ./metasubagentpathtracing.txt:252:          54 +cd lean-pathtracer && lake build && lake exe pathtracer
+    ./metasubagentpathtracing.txt:255:           1 +# lean-pathtracer
+    ./metasubagentpathtracing.txt:257:           3 +A minimal Monte Carlo path tracer in Lean 4 (no Mathlib, core o
+    ./metasubagentpathtracing.txt:258:             +nly). It renders a Cornell-style box with a mirror ball, a matt
+    ./metasubagentpathtracing.txt:267:           8 +lake exe pathtracer             # 320x240 @ 64 spp -> out.ppm
+    ./metasubagentpathtracing.txt:268:           9 +lake exe pathtracer 640 480 256 hi.ppm
+    ./metasubagentpathtracing.txt:301:    ⏺ I set up lean-pathtracer/ in agent-lab. It builds with no errors or warnings,
+    ./metasubagentpathtracing.txt:303:      mirror ball, a matte ball and a ceiling light.
+    ./metasubagentpathtracing.txt:307:      lean-pathtracer/lean-toolchain.
+    ./metasubagentpathtracing.txt:309:      cd lean-pathtracer
+    ./metasubagentpathtracing.txt:311:      lake exe pathtracer [w h spp out.ppm]   # default: 320 240 64 out.ppm
+    ./metasubagentpathtracing.txt:320:      - PathTracer/Render.lean: the path tracer itself. Two more things are checked
+    ./metasubagentpathtracing.txt:322:        - The ray-tracing recursion is proven to terminate.
+    ./metasubagentpathtracing.txt:343:    ※ recap: The Lean 4 verified path tracer folder, lean-pathtracer, is set up, builds cleanly, checks its proofs and renders a correct Cornell box image. Next, you could commit it or speed it up by flattening the vector math. (turn off recaps in /config)
+    ./metasubagentpathtracing.txt:347:    ⏺ Bash(cd /Users/jv/projects/agent-lab/lean-pathtracer && lake build 2>&1 | tail
+    ./metasubagentpathtracing.txt:348:          -1 && lake exe pathtracer 320 240 64 out.ppm && sips -s format png
+    ./metasubagentpathtracing.txt:360:      The image is saved at lean-pathtracer/out.ppm, and I also saved a PNG copy at
+    ./metasubagentpathtracing.txt:361:      lean-pathtracer/out.png so it's easy to open.
+    ./metasubagentpathtracing.txt:363:      It shows the Cornell box with the red and blue walls, the mirror ball
+    ./metasubagentpathtracing.txt:365:      normal for a path tracer at 64 samples per pixel. More samples give a cleaner
+    ./metasubagentpathtracing.txt:369:      lake exe pathtracer 320 240 256 clean.ppm
+    ./metasubagentpathtracing.txt:413:           4 The scene is one flat `FloatArray` (20 floats per primitive). Th
+    ./metasubagentpathtracing.txt:453:      reference tracer.
+    ./metasubagentpathtracing.txt:459:           2 // and a plain-C CPU reference tracer (same algorithm, float32,
+    ./metasubagentpathtracing.txt:475:    ⏺ Bash(cd /Users/jv/projects/agent-lab/lean-pathtracer && rm lakefile.toml &&
+    ./metasubagentpathtracing.txt:482:           4 +package pathtracer
+    ./metasubagentpathtracing.txt:498:          17 +lean_exe pathtracer where
+    ./metasubagentpathtracing.txt:507:           1 -name = "pathtracer"
+    ./metasubagentpathtracing.txt:509:           3 -defaultTargets = ["pathtracer"]
+    ./metasubagentpathtracing.txt:515:           9 -name = "pathtracer"
+    ./metasubagentpathtracing.txt:532:    ⏺ Bash(cd /Users/jv/projects/agent-lab/lean-pathtracer && cat >> native/native.m
+    ./metasubagentpathtracing.txt:542:          267 +  lean_object* arr = lean_alloc_sarray(1, n, n);
+    ./metasubagentpathtracing.txt:545:          269 +  if (src) memcpy(lean_sarray_cptr(arr), src, n); else memset(
+    ./metasubagentpathtracing.txt:546:              +lean_sarray_cptr(arr), 0, n);
+    ./metasubagentpathtracing.txt:575:           6 +  pathtracer [view] [W H] [scale]      real-time viewer (defaul
+    ./metasubagentpathtracing.txt:577:           7 +  pathtracer bench [W H] [secs] [spp]  headless benchmark, all
+    ./metasubagentpathtracing.txt:579:           8 +  pathtracer render [W H SPP] [out.ppm]  original verified offl
+    ./metasubagentpathtracing.txt:618:         trace: .> LEAN_PATH=/Users/jv/projects/agent-lab/lean-pathtracer/.lake
+    ./metasubagentpathtracing.txt:623:          35    let data := rows.foldl (fun acc r => r.toArray.foldl (·.push
+    ./metasubagentpathtracing.txt:624:              ·) acc) FloatArray.empty
+    ./metasubagentpathtracing.txt:627:          37 -  else ⟨FloatArray.empty, 0, by simp⟩   -- unreachable; keeps `
+    ./metasubagentpathtracing.txt:629:          37 +  else ⟨FloatArray.empty, 0, rfl⟩   -- unreachable; keeps `ofRo
+    ./metasubagentpathtracing.txt:634:          40      (mirror := false) : Vector Float stride :=
+    ./metasubagentpathtracing.txt:648:         trace: .> LEAN_PATH=/Users/jv/projects/agent-lab/lean-pathtracer/.lake
+    ./metasubagentpathtracing.txt:656:          67 -def radiance (s : Scene) (img : FloatArray) (i : Nat) (rng : UI
+    ./metasubagentpathtracing.txt:659:             -t) → FloatArray
+    ./metasubagentpathtracing.txt:663:          68 +def radiance (s : Scene) (img : FloatArray) (i : Nat) (rng : UI
+    ./metasubagentpathtracing.txt:665:          69      (ox oy oz dx dy dz tr tg tb lr lg lb : Float) : FloatArray
+    ./metasubagentpathtracing.txt:706:         error: PathTracer/App.lean:15:41: Unknown constant `FloatArray.size_se
+    ./metasubagentpathtracing.txt:715:          67 +@[inline] def finish (img : FloatArray) (i : Nat) (lr lg lb : F
+    ./metasubagentpathtracing.txt:716:             +loat) : FloatArray :=
+    ./metasubagentpathtracing.txt:722:          71  def radiance (s : Scene) (img : FloatArray) (i : Nat) (rng : UI
+    ./metasubagentpathtracing.txt:724:          72      (ox oy oz dx dy dz tr tg tb lr lg lb : Float) : FloatArray
+    ./metasubagentpathtracing.txt:778:          10  /-- Zero a float array in place (it is uniquely owned inside th
+    ./metasubagentpathtracing.txt:780:          11  def zeroFill (a : FloatArray) : FloatArray :=
+    ./metasubagentpathtracing.txt:782:          13    let rec go (i : Nat) (a : FloatArray) : FloatArray :=
+    ./metasubagentpathtracing.txt:785:          15 -  decreasing_by all_goals simp_wf; simp [FloatArray.size_set!]
+    ./metasubagentpathtracing.txt:827:          20  lean_exe pathtracer where
+    ./metasubagentpathtracing.txt:1110:      the band arrays are copied in memmove because they are shared rather than
+    ./metasubagentpathtracing.txt:1134:          21  def toneMap (a : FloatArray) (spp : Nat) (out : ByteArray) : By
+    ./metasubagentpathtracing.txt:1135:              teArray :=
+    ./metasubagentpathtracing.txt:1143:          28    let rec go (p : Nat) (out : ByteArray) : ByteArray :=
+    ./metasubagentpathtracing.txt:1146:          45      LeanCpu × ByteArray :=
+    ./metasubagentpathtracing.txt:1160:          54        (band, toneMap band total (ByteArray.emptyWithCapacity (b
+    ./metasubagentpathtracing.txt:1171:    ⏺ Two causes turned up: finish copies the whole image array on every sample
+    ./metasubagentpathtracing.txt:1186:          71  @[inline] def finish (img : FloatArray) (i : Nat) (lr lg lb : F
+    ./metasubagentpathtracing.txt:1187:              loat) : FloatArray :=
+    ./metasubagentpathtracing.txt:1200:          79  def radiance (s : Scene) (img : FloatArray) (i : Nat) (rng : UI
+    ./metasubagentpathtracing.txt:1204:    ⏺ I've hit your usage limit, so I'm stopping here. The real-time GPU path tracer
+    ./metasubagentpathtracing.txt:1209:      Benchmark (lake exe pathtracer bench, 640×360, 1 sample per pixel per frame,
+    ./metasubagentpathtracing.txt:1239:      What's verified: the fast Lean tracer proves every scene-buffer read is in
+    ./metasubagentpathtracing.txt:1242:      available via pathtracer render. The Metal and C code is not verified.
+    ./metasubagentpathtracing.txt:1245:      cd lean-pathtracer && lake build
+    ./metasubagentpathtracing.txt:1246:      .lake/build/bin/pathtracer            # real-time viewer, 640x360
+    ./metasubagentpathtracing.txt:1247:      .lake/build/bin/pathtracer bench      # benchmark all backends + screenshots
+    ./metasubagentpathtracing.txt:1251:      inside lean-pathtracer/, because it loads the kernel from a relative path.
+    ./metasubagentpathtracing.txt:1256:      thread every frame, so I switched to Lean's thread pool. Image arrays were
+    ./metasubagentpathtracing.txt:1260:      - Pure Lean is still far behind C. The last profile showed the image arrays
+    ./metasubagentpathtracing.txt:1263:        next steps are to profile again and find where else the arrays get shared,
+    ./metasubagentpathtracing.txt:1286:    pathtracerstart.txt
+    ./metasubagentpathtracing.txt:1291:    /Users/jv/projects/agent-lab/lean-pathtracer/PathTracer:
+    ./metasubagentpathtracing.txt:1299:    /Users/jv/projects/agent-lab/lean-pathtracer/native:
+    ./metasubagentpathtracing.txt:1310:    $ cd /Users/jv/projects/agent-lab/lean-pathtracer && lake build 2>&1 | tail -60; echo EXIT:$?; cat lakefile.lean
+    ./metasubagentpathtracing.txt:1316:    package pathtracer
+    ./metasubagentpathtracing.txt:1323:    /-- Objective-C glue: SDL2 window, Metal host, C reference tracer. Built with Apple clang. -/
+    ./metasubagentpathtracing.txt:1332:    lean_exe pathtracer where
+    ./metasubagentpathtracing.txt:1343:    $ cd /Users/jv/projects/agent-lab/lean-pathtracer && wc -c pathtracerstart.txt; grep -n "What's left\|TODO\|FIX\|error\|Error\|sorry\|admit" pathtracerstart.txt | tail -20
+    ./metasubagentpathtracing.txt:1346:       68810 pathtracerstart.txt
+    ./metasubagentpathtracing.txt:1348:    288:⏺ I set up lean-pathtracer/ in agent-lab. It builds with no errors or warnings,
+    ./metasubagentpathtracing.txt:1352:    763:     error: PathTracer/App.lean:15:41: Unknown constant `FloatArray.size_se
+    ./metasubagentpathtracing.txt:1366:      pathtracer [view] [W H] [scale]      real-time viewer (default 640 360, window scale 2)
+    ./metasubagentpathtracing.txt:1367:      pathtracer bench [W H] [secs] [spp]  headless benchmark, all backends (+ screenshots at spp)
+    ./metasubagentpathtracing.txt:1368:      pathtracer render [W H SPP] [out.ppm]  original verified offline renderer"
+    ./metasubagentpathtracing.txt:1396:    /-- Zero a float array in place (it is uniquely owned inside the task). -/
+    ./metasubagentpathtracing.txt:1397:    def zeroFill (a : FloatArray) : FloatArray :=
+    ./metasubagentpathtracing.txt:1399:      let rec go (i : Nat) (a : FloatArray) : FloatArray :=
+    ./metasubagentpathtracing.txt:1407:    def toneMap (a : FloatArray) (spp : Nat) (out : ByteArray) : ByteArray :=
+    ./metasubagentpathtracing.txt:1414:      let rec go (p : Nat) (out : ByteArray) : ByteArray :=
+    ./metasubagentpathtracing.txt:1422:      bands : Array FloatArray
+    ./metasubagentpathtracing.txt:1425:      ⟨(Array.range nb).map fun b =>
+    ./metasubagentpathtracing.txt:1427:        FloatArray.mk (Array.replicate (3 * w * rows) 0)⟩
+    ./metasubagentpathtracing.txt:1430:    def LeanCpu.frame (st : LeanCpu) (s : Scene) (cam : FloatArray) (w h accum seed spp : Nat) :
+    ./metasubagentpathtracing.txt:1431:        LeanCpu × ByteArray :=
+    ./metasubagentpathtracing.txt:1440:          (band, toneMap band total (ByteArray.emptyWithCapacity (band.size / 3 * 4)))
+    ./metasubagentpathtracing.txt:1442:      (⟨done.map (·.1)⟩, done.foldl (fun acc r => acc ++ r.2) (ByteArray.emptyWithCapacity (w * h * 4)))
+    ./metasubagentpathtracing.txt:1458:    def updateCamera (c : Camera) (inp : FloatArray) (dt : Float) : Camera × Bool :=
+    ./metasubagentpathtracing.txt:1475:      windowOpen w.toUInt32 h.toUInt32 scale.toUInt32 "Lean path tracer"
+    ./metasubagentpathtracing.txt:1526:    def writePPM (path : String) (w h : Nat) (rgba : ByteArray) : IO Unit := do
+    ./metasubagentpathtracing.txt:1600:    * The image accumulator is a uniquely referenced `FloatArray`, updated in place.
+    ./metasubagentpathtracing.txt:1658:    @[inline] def finish (img : FloatArray) (i : Nat) (lr lg lb : Float) : FloatArray :=
+    ./metasubagentpathtracing.txt:1666:    def radiance (s : Scene) (img : FloatArray) (i : Nat) (rng : UInt32) (depth : Nat)
+    ./metasubagentpathtracing.txt:1667:        (ox oy oz dx dy dz tr tg tb lr lg lb : Float) : FloatArray :=
+    ./metasubagentpathtracing.txt:1735:    def renderBand (s : Scene) (cam : FloatArray) (w h y0 y1 seed spp : Nat)
+    ./metasubagentpathtracing.txt:1736:        (img : FloatArray) : FloatArray :=
+    ./metasubagentpathtracing.txt:1752:      let rec loop (j : Nat) (img : FloatArray) : FloatArray :=
+    ./metasubagentpathtracing.txt:1778:    $ cd /Users/jv/projects/agent-lab/lean-pathtracer && cat README.md; echo "===GITIGNORE==="; cat .gitignore 2>/dev/null || echo "(no .gitignore)"; ls -la; echo "===NATIVE.M head==="; wc -l native/native.m native/kernel.metal PathTracer/*.lean Main.lean lakefile.lean
+    ./metasubagentpathtracing.txt:1779:    # lean-pathtracer
+    ./metasubagentpathtracing.txt:1781:    A minimal Monte Carlo path tracer in Lean 4 (no Mathlib, core only). It renders a Cornell-style box with a mirror ball, a matte ball and an area light. The speed-ups in it are backed by machine-checked proofs.
+    ./metasubagentpathtracing.txt:1786:    lake exe pathtracer             # 320x240 @ 64 spp -> out.ppm
+    ./metasubagentpathtracing.txt:1787:    lake exe pathtracer 640 480 256 hi.ppm
+    ./metasubagentpathtracing.txt:1824:    -rw-r--r--@  1 jv  staff   68810 Nov 29 14:20 pathtracerstart.txt
+    ./metasubagentpathtracing.txt:1844:    $ cd /Users/jv/projects/agent-lab/lean-pathtracer && cat PathTracer/App.lean
+    ./metasubagentpathtracing.txt:1854:    /-- Zero a float array in place (it is uniquely owned inside the task). -/
+    ./metasubagentpathtracing.txt:1855:    def zeroFill (a : FloatArray) : FloatArray :=
+    ./metasubagentpathtracing.txt:1857:      let rec go (i : Nat) (a : FloatArray) : FloatArray :=
+    ./metasubagentpathtracing.txt:1865:    def toneMap (a : FloatArray) (spp : Nat) (out : ByteArray) : ByteArray :=
+    ./metasubagentpathtracing.txt:1872:      let rec go (p : Nat) (out : ByteArray) : ByteArray :=
+    ./metasubagentpathtracing.txt:1880:      bands : Array FloatArray
+    ./metasubagentpathtracing.txt:1883:      ⟨(Array.range nb).map fun b =>
+    ./metasubagentpathtracing.txt:1885:        FloatArray.mk (Array.replicate (3 * w * rows) 0)⟩
+    ./metasubagentpathtracing.txt:1888:    def LeanCpu.frame (st : LeanCpu) (s : Scene) (cam : FloatArray) (w h accum seed spp : Nat) :
+    ./metasubagentpathtracing.txt:1889:        LeanCpu × ByteArray :=
+    ./metasubagentpathtracing.txt:1898:          (band, toneMap band total (ByteArray.emptyWithCapacity (band.size / 3 * 4)))
+    ./metasubagentpathtracing.txt:1900:      (⟨done.map (·.1)⟩, done.foldl (fun acc r => acc ++ r.2) (ByteArray.emptyWithCapacity (w * h * 4)))
+    ./metasubagentpathtracing.txt:1916:    def updateCamera (c : Camera) (inp : FloatArray) (dt : Float) : Camera × Bool :=
+    ./metasubagentpathtracing.txt:1933:      windowOpen w.toUInt32 h.toUInt32 scale.toUInt32 "Lean path tracer"
+    ./metasubagentpathtracing.txt:1984:    def writePPM (path : String) (w h : Nat) (rgba : ByteArray) : IO Unit := do
+    ./metasubagentpathtracing.txt:2056:    $ cd /Users/jv/projects/agent-lab/lean-pathtracer && cat PathTracer/Fast.lean; echo "===SCENE==="; cat PathTracer/Scene.lean; echo "===FFI==="; cat PathTracer/FFI.lean; echo "===LAKEFILE==="; cat lakefile.lean
+    ./metasubagentpathtracing.txt:2069:    * The image accumulator is a uniquely referenced `FloatArray`, updated in place.
+    ./metasubagentpathtracing.txt:2127:    @[inline] def finish (img : FloatArray) (i : Nat) (lr lg lb : Float) : FloatArray :=
+    ./metasubagentpathtracing.txt:2135:    def radiance (s : Scene) (img : FloatArray) (i : Nat) (rng : UInt32) (depth : Nat)
+    ./metasubagentpathtracing.txt:2136:        (ox oy oz dx dy dz tr tg tb lr lg lb : Float) : FloatArray :=
+    ./metasubagentpathtracing.txt:2204:    def renderBand (s : Scene) (cam : FloatArray) (w h y0 y1 seed spp : Nat)
+    ./metasubagentpathtracing.txt:2205:        (img : FloatArray) : FloatArray :=
+    ./metasubagentpathtracing.txt:2221:      let rec loop (j : Nat) (img : FloatArray) : FloatArray :=
+    ./metasubagentpathtracing.txt:2247:    The scene is one flat `FloatArray` (20 floats per primitive). The Lean kernel reads
+    ./metasubagentpathtracing.txt:2260:    mat: 0 diffuse, 1 mirror. -/
+    ./metasubagentpathtracing.txt:2264:      data  : FloatArray
+    ./metasubagentpathtracing.txt:2278:      let data := rows.foldl (fun acc r => r.toArray.foldl (·.push ·) acc) FloatArray.empty
+    ./metasubagentpathtracing.txt:2280:      else ⟨FloatArray.empty, 0, rfl⟩   -- unreachable; keeps `ofRows` total
+    ./metasubagentpathtracing.txt:2283:        (mirror := false) : Vector Float stride :=
+    ./metasubagentpathtracing.txt:2284:      #v[0, if mirror then 1 else 0, r, 0, c.1, c.2.1, c.2.2, 0, 0, 0, 0, 0,
+    ./metasubagentpathtracing.txt:2305:      sphere (30, 16, 60) 16 (0.95, 0.95, 0.95) (0, 0, 0) (mirror := true),
+    ./metasubagentpathtracing.txt:2320:    def Camera.toBuffer (c : Camera) (aspect : Float) : FloatArray :=
+    ./metasubagentpathtracing.txt:2334:      FloatArray.mk #[c.px, c.py, c.pz, fx, fy, fz, rx, 0, rz, ux, uy, uz, c.tanHalf, aspect, 0, 0]
+    ./metasubagentpathtracing.txt:2358:    @[extern "pt_poll"] opaque poll : IO FloatArray
+    ./metasubagentpathtracing.txt:2359:    @[extern "pt_present_rgba"] opaque presentRGBA (rgba : @& ByteArray) : IO Unit
+    ./metasubagentpathtracing.txt:2361:    @[extern "pt_metal_init"] opaque metalInit (src : @& String) (scene : @& FloatArray) (w h : UInt32) : IO Unit
+    ./metasubagentpathtracing.txt:2362:    @[extern "pt_metal_render"] opaque metalRender (cam : @& FloatArray) (accum seed spp depth : UInt32) : IO Unit
+    ./metasubagentpathtracing.txt:2365:    @[extern "pt_c_init"] opaque cInit (scene : @& FloatArray) (w h : UInt32) : IO Unit
+    ./metasubagentpathtracing.txt:2366:    @[extern "pt_c_render"] opaque cRender (cam : @& FloatArray) (accum seed spp depth : UInt32) : IO Unit
+    ./metasubagentpathtracing.txt:2370:    @[extern "pt_read_rgba"] opaque readRGBA (backend : UInt32) : IO ByteArray
+    ./metasubagentpathtracing.txt:2377:    package pathtracer
+    ./metasubagentpathtracing.txt:2384:    /-- Objective-C glue: SDL2 window, Metal host, C reference tracer. Built with Apple clang. -/
+    ./metasubagentpathtracing.txt:2393:    lean_exe pathtracer where
+    ./metasubagentpathtracing.txt:2404:    $ cd /Users/jv/projects/agent-lab/lean-pathtracer && tail -n 120 pathtracerstart.txt | cut -c1-400
+    ./metasubagentpathtracing.txt:2406:        timeout 30 ./.lake/build/bin/pathtracer bench 320 180 1 16 2>&1 | head -n 30 || true
+    ./metasubagentpathtracing.txt:2410:          54        (band, toneMap band total (ByteArray.emptyWithCapacity (b
+    ./metasubagentpathtracing.txt:2421:    ⏺ Two causes turned up: finish copies the whole image array on every sample
+    ./metasubagentpathtracing.txt:2436:          71  @[inline] def finish (img : FloatArray) (i : Nat) (lr lg lb : F
+    ./metasubagentpathtracing.txt:2437:              loat) : FloatArray :=
+    ./metasubagentpathtracing.txt:2450:          79  def radiance (s : Scene) (img : FloatArray) (i : Nat) (rng : UI
+    ./metasubagentpathtracing.txt:2454:    ⏺ I've hit your usage limit, so I'm stopping here. The real-time GPU path tracer
+    ./metasubagentpathtracing.txt:2459:      Benchmark (lake exe pathtracer bench, 640×360, 1 sample per pixel per frame,
+    ./metasubagentpathtracing.txt:2489:      What's verified: the fast Lean tracer proves every scene-buffer read is in
+    ./metasubagentpathtracing.txt:2492:      available via pathtracer render. The Metal and C code is not verified.
+    ./metasubagentpathtracing.txt:2495:      cd lean-pathtracer && lake build
+    ./metasubagentpathtracing.txt:2496:      .lake/build/bin/pathtracer            # real-time viewer, 640x360
+    ./metasubagentpathtracing.txt:2497:      .lake/build/bin/pathtracer bench      # benchmark all backends + screenshots
+    ./metasubagentpathtracing.txt:2501:      inside lean-pathtracer/, because it loads the kernel from a relative path.
+    ./metasubagentpathtracing.txt:2506:      thread every frame, so I switched to Lean's thread pool. Image arrays were
+    ./metasubagentpathtracing.txt:2510:      - Pure Lean is still far behind C. The last profile showed the image arrays
+    ./metasubagentpathtracing.txt:2513:        next steps are to profile again and find where else the arrays get shared,
+    ./metasubagentpathtracing.txt:2536:    $ cd /Users/jv/projects/agent-lab/lean-pathtracer && cat PathTracer/Scene.lean; echo "===RENDER==="; cat PathTracer/Render.lean; echo "===VERIFIED==="; cat PathTracer/Verified.lean
+    ./metasubagentpathtracing.txt:2540:    The scene is one flat `FloatArray` (20 floats per primitive). The Lean kernel reads
+    ./metasubagentpathtracing.txt:2553:    mat: 0 diffuse, 1 mirror. -/
+    ./metasubagentpathtracing.txt:2557:      data  : FloatArray
+    ./metasubagentpathtracing.txt:2571:      let data := rows.foldl (fun acc r => r.toArray.foldl (·.push ·) acc) FloatArray.empty
+    ./metasubagentpathtracing.txt:2573:      else ⟨FloatArray.empty, 0, rfl⟩   -- unreachable; keeps `ofRows` total
+    ./metasubagentpathtracing.txt:2576:        (mirror := false) : Vector Float stride :=
+    ./metasubagentpathtracing.txt:2577:      #v[0, if mirror then 1 else 0, r, 0, c.1, c.2.1, c.2.2, 0, 0, 0, 0, 0,
+    ./metasubagentpathtracing.txt:2598:      sphere (30, 16, 60) 16 (0.95, 0.95, 0.95) (0, 0, 0) (mirror := true),
+    ./metasubagentpathtracing.txt:2613:    def Camera.toBuffer (c : Camera) (aspect : Float) : FloatArray :=
+    ./metasubagentpathtracing.txt:2627:      FloatArray.mk #[c.px, c.py, c.pz, fx, fy, fz, rx, 0, rz, ux, uy, uz, c.tanHalf, aspect, 0, 0]
+    ./metasubagentpathtracing.txt:2647:    # A small Monte Carlo path tracer
+    ./metasubagentpathtracing.txt:2690:      | mirror
+    ./metasubagentpathtracing.txt:2700:    def scene : Array Sphere := #[
+    ./metasubagentpathtracing.txt:2707:      ⟨⟨30, 16, 60⟩, 16, ⟨0.999, 0.999, 0.999⟩, .zero, .mirror⟩,         -- mirror ball
+    ./metasubagentpathtracing.txt:2732:    /-- Radiance along a ray. Structural recursion on `depth` ⇒ provably terminates. -/
+    ./metasubagentpathtracing.txt:2743:          | .mirror =>
+    ./metasubagentpathtracing.txt:2794:    def toPPM {w h : Nat} (img : Vector (Vector V3 w) h) : ByteArray :=
+    ./metasubagentpathtracing.txt:2796:      Fin.foldl h (fun (bytes : ByteArray) y =>
+    ./metasubagentpathtracing.txt:2797:        Fin.foldl w (fun (bytes : ByteArray) x =>
+    ./metasubagentpathtracing.txt:2855:    $ cd /Users/jv/projects/agent-lab/lean-pathtracer && xcrun --show-sdk-path 2>&1; echo "---"; ls /opt/homebrew/include/SDL2 2>&1 | head; echo "---NATIVE.M---"; head -n 60 native/native.m
+    ./metasubagentpathtracing.txt:2870:    // and a plain-C CPU reference tracer (same algorithm, float32, GCD-parallel).
+    ./metasubagentpathtracing.txt:2909:      if (lean_sarray_size(bytes) >= (size_t)g_w * g_h * 4) present(lean_sarray_cptr(bytes));
+    ./metasubagentpathtracing.txt:2913:    // Input snapshot as a FloatArray:
+    ./metasubagentpathtracing.txt:2933:    $ cd /Users/jv/projects/agent-lab/lean-pathtracer && timeout 25 ./.lake/build/bin/pathtracer bench 320 180 1 0 lean 2>&1 | head -n 20; echo DONE
+    ./metasubagentpathtracing.txt:2940:    $ cd /Users/jv/projects/agent-lab/lean-pathtracer && grep -n "metal\|Metal\|no Metal\|readRGBA\|cInit\|cRender" native/native.m | head -n 40
+    ./metasubagentpathtracing.txt:2949:      double* s = lean_float_array_cptr(cam);
+    ./metasubagentpathtracing.txt:3116:      lean_object* arr = lean_alloc_sarray(1, n, n);
+    ./metasubagentpathtracing.txt:3118:      if (src) memcpy(lean_sarray_cptr(arr), src, n); else memset(lean_sarray_cptr(arr), 0, n);
+    ./metasubagentpathtracing.txt:3125:    $ cd /Users/jv/projects/agent-lab/lean-pathtracer && sed -n 130,186p PathTracer/Fast.lean
+    ./metasubagentpathtracing.txt:3144:    def renderBand (s : Scene) (cam : FloatArray) (w h y0 y1 seed spp : Nat)
+    ./metasubagentpathtracing.txt:3145:        (img : FloatArray) : FloatArray :=
+    ./metasubagentpathtracing.txt:3161:      let rec loop (j : Nat) (img : FloatArray) : FloatArray :=
+    ./metasubagentpathtracing.txt:3191:    $ cd /Users/jv/projects/agent-lab/lean-pathtracer && python3 - <<'EOF'
+    ./metasubagentpathtracing.txt:3196:          let rec loop (j : Nat) (img : FloatArray) : FloatArray :=
+    ./metasubagentpathtracing.txt:3228:          let rec loop (j k x y : Nat) (ywx : UInt32) (i : Nat) (img : FloatArray) : FloatArray :=
+    ./metasubagentpathtracing.txt:3259:    $ cd /Users/jv/projects/agent-lab/lean-pathtracer && python3 - <<'EOF'
+    ./metasubagentpathtracing.txt:3310:    $ cd /Users/jv/projects/agent-lab/lean-pathtracer && python3 - <<'EOF'
+    ./metasubagentpathtracing.txt:3354:    package pathtracer
+    ./metasubagentpathtracing.txt:3371:    /-- Objective-C glue: SDL2 window, Metal host, C reference tracer. Built with Apple clang. -/
+    ./metasubagentpathtracing.txt:3382:    lean_exe pathtracer where
+    ./metasubagentpathtracing.txt:3393:    $ cd /Users/jv/projects/agent-lab/lean-pathtracer && python3 - <<'EOF'
+    ./metasubagentpathtracing.txt:3414:    $ cd /Users/jv/projects/agent-lab/lean-pathtracer && cat > README.md <<'EOF'
+    ./metasubagentpathtracing.txt:3415:        # lean-pathtracer
+    ./metasubagentpathtracing.txt:3417:        A small verified-then-fast Monte Carlo path tracer in Lean 4 (no Mathlib, core only).
+    ./metasubagentpathtracing.txt:3418:        It renders a Cornell-style box with a mirror ball, a matte ball and an area light.
+    ./metasubagentpathtracing.txt:3425:        tracer (same algorithm, GCD-parallel).
+    ./metasubagentpathtracing.txt:3430:        .lake/build/bin/pathtracer            # real-time viewer, 640x360 (needs a Mac display + GPU)
+    ./metasubagentpathtracing.txt:3431:        .lake/build/bin/pathtracer bench      # headless benchmark, all backends + screenshots
+    ./metasubagentpathtracing.txt:3432:        .lake/build/bin/pathtracer bench 320 180 1 0 lean   # Lean backend only (no GPU needed)
+    ./metasubagentpathtracing.txt:3433:        .lake/build/bin/pathtracer render 640 480 256 hi.ppm  # original verified offline renderer
+    ./metasubagentpathtracing.txt:3437:        Run viewer/bench from inside `lean-pathtracer/`, because the Metal kernel loads
+    ./metasubagentpathtracing.txt:3451:        | `Scene.lean` `Scene.get` / `Fast` kernel | The fast Lean tracer keeps the scene in one flat `FloatArray` with a proven `size = count * stride` invariant; every scene-buffer read is justified by `idx_lt`, so the hot loop has no bounds checks. Every function in it is total, no `partial`. |
+    ./metasubagentpathtracing.txt:3461:        | Pure Lean on CPU (`3`) | `PathTracer.Fast.renderBand`: row bands rendered as tasks on Lean's worker pool; the image accumulator is a uniquely-owned `FloatArray` updated in place. |
+    ./metasubagentpathtracing.txt:3467:        - Uniquely-owned `FloatArray` accumulators with `set!` in place; `finish` reads `r/g/b` first so the array stays uniquely referenced.
+    ./metasubagentpathtracing.txt:3474:    error: /Users/jv/projects/agent-lab/lean-pathtracer/lakefile.lean:12:24: Invalid field `trim`: The environment does not contain `String.trim`, so it is not possible to project the field `trim` from an expression
+    ./metasubagentpathtracing.txt:3477:    error: /Users/jv/projects/agent-lab/lean-pathtracer/lakefile.lean: package configuration has errors
+    ./metasubagentpathtracing.txt:3486:    $ cd /Users/jv/projects/agent-lab/lean-pathtracer && python3 - <<'EOF'
+    ./metasubagentpathtracing.txt:3507:    ✔ [24/24] Built pathtracer:exe (1.9s)
+    ./metasubagentpathtracing.txt:3513:    $ cd /Users/jv/projects/agent-lab/lean-pathtracer && lake build 2>&1 | tail -25; echo BUILD_EXIT:$?
+    ./metasubagentpathtracing.txt:3514:    ✔ [24/24] Built pathtracer:exe (1.0s)
+    ./metasubagentpathtracing.txt:3521:    $ cd /Users/jv/projects/agent-lab/lean-pathtracer && time ./.lake/build/bin/pathtracer bench 320 180 2 0 lean 2>&1 | tail -10; echo "---C too---"; time ./.lake/build/bin/pathtracer bench 320 180 2 0 c 2>&1 | tail -10
+    ./metasubagentpathtracing.txt:3527:    ./.lake/build/bin/pathtracer bench 320 180 2 0 lean 2>&1  4.38s user 0.24s system 143% cpu 3.219 total
+    ./metasubagentpathtracing.txt:3533:    ./.lake/build/bin/pathtracer bench 320 180 2 0 c 2>&1  9.34s user 0.19s system 450% cpu 2.116 total
+    ./metasubagentpathtracing.txt:3539:    $ uname -a; sysctl -n machdep.cpu.brand_string 2>/dev/null; sysctl -n hw.ncpu 2>/dev/null; echo "---"; cd /Users/jv/projects/agent-lab/lean-pathtracer && git status --short 2>/dev/null | head; git diff --stat 2>/dev/null | tail -5
+    ./metasubagentpathtracing.txt:3560:    $ cd /Users/jv/projects/agent-lab/lean-pathtracer && cp PathTracer/Fast.lean /tmp/Fast.new.lean && python3 - <<'EOF'
+    ./metasubagentpathtracing.txt:3566:          let rec loop (j : Nat) (img : FloatArray) : FloatArray :=
+    ./metasubagentpathtracing.txt:3594:        lake build 2>&1 | tail -2 && ./.lake/build/bin/pathtracer bench 320 180 2 0 lean 2>&1 | tail -4
+    ./metasubagentpathtracing.txt:3596:    ✔ [24/24] Built pathtracer:exe (1.3s)
+    ./metasubagentpathtracing.txt:3606:    $ cd /Users/jv/projects/agent-lab/lean-pathtracer && lake build 2>&1 | tail -3; ./.lake/build/bin/pathtracer bench 320 180 2 0 lean 2>&1 | tail -4
+    ./metasubagentpathtracing.txt:3607:    ✔ [24/24] Built pathtracer:exe (810ms)
+    ./metasubagentpathtracing.txt:3617:    $ cd /Users/jv/projects/agent-lab/lean-pathtracer && ./.
+    ... command output truncated for persistence ...
+    fer similarity tests and correct (or knowingly biased) MIS weights |
+    ./lean-pathtracer/RESEARCH.md:189:| H40 | **Irradiance probes** (DDGI-style grid) | ~500 probes × 64 rays ≈ 32k rays/frame light *all* pixels' indirect light by interpolation | Box room, smooth indirect light, objects move but walls don't | Low-frequency only; needs visibility per probe |
+    ./lean-pathtracer/RESEARCH.md:190:| H43 | **Denoiser** (edge-aware à-trous / SVGF, or Apple's MPSSVGF) | A 1–4 spp image is filtered across neighbors guided by normals, depth, object ID | Cheapest large perceptual win; M1 has MPS SVGF | Blur; caustics and mirror detail suffer |
+    ./lean-pathtracer/RESEARCH.md:191:| H44 | **Neural radiance cache** (tiny MLP trained online) | Network generalizes radiance across space and direction from sparse paths | Best quality per ray in the literature (Müller 2021) | Biggest build; Apple GPU training throughput unknown; do only if H41 falls short |
+    ./lean-pathtracer/RESEARCH.md:192:| H45 | **Adaptive sampling** | Rays go where variance or change is high (generalizes the 4x "boost" behind movers) | Most of the image converges early; noise concentrates at penumbrae and the mirror | Needs a per-pixel variance estimate |
+    ./lean-pathtracer/RESEARCH.md:197:H43 cuts rmse 3–5x at 1–4 spp with visible blur only at the mirror; H46 removes most noise on the ball.
+    ./lean-pathtracer/RESEARCH.md:209:## 8. Hybrid raster + ray pipeline: where a "1000x" could come from (theory, 2026-11-29)
+    ./lean-pathtracer/RESEARCH.md:215:| Primary visibility (what each pixel sees) | 1 ray/pixel/sample | **Rasterize**: quads for walls and lights, sphere *impostors* (a quad whose fragment shader solves ray–sphere exactly, writes true depth) | Exact for our analytic shapes, and it yields a **G-buffer for free**: position, normal, albedo, object ID, **motion vectors**. Those are what reuse, denoising and reprojection need. |
+    ./lean-pathtracer/RESEARCH.md:216:| Direct light | NEE / RIS, 1 shadow ray per bounce | **Analytic unshadowed + stochastic shadow ratio** (Heitz et al. 2018): integrate the light in closed form (disk lights → exact Lambert irradiance; LTC for glossy), estimate only the *visibility ratio* with ReSTIR samples, denoise the ratio | Noise-free lighting where unoccluded; noise only in penumbrae |
+    ./lean-pathtracer/RESEARCH.md:217:| Shadows | Ray, closest-hit loop | Ray, **any-hit with early exit** (P6) | Raster shadow maps alias and leak on area lights; rays stay exact |
+    ./lean-pathtracer/RESEARCH.md:227:(raster) + 1 shadow (ReSTIR) + ~0.25 cache refresh ≈ **1.25** → **~8x fewer rays**.
+    ./lean-pathtracer/RESEARCH.md:229:Then quality per ray, at equal time (each factor its own hypothesis and harness):
+    ./lean-pathtracer/RESEARCH.md:233:| F1 | Fewer rays per pixel (above) | 5–8x | ms/frame at equal spp |
+    ./lean-pathtracer/RESEARCH.md:243:The honest claim is that **≥ 1000x equal-quality efficiency vs per-pixel path tracing *during
+    ./lean-pathtracer/RESEARCH.md:244:motion*** is plausible. That's roughly what current real-time path tracers report (1 spp + ReSTIR
+    ./lean-pathtracer/RESEARCH.md:251:matters). Baseline = today's Metal path tracer with 1 spp/frame and no reuse. Bias is reported
+    ./lean-pathtracer/RESEARCH.md:258:| H47 | Rasterized G-buffer (impostor spheres) matches ray-cast primary hits exactly | Compare object ID, depth and normal per pixel against the center-ray cast | ≥ 99.9% identical object IDs; differences only on silhouette pixels |
+    ./lean-pathtracer/RESEARCH.md:259:| H48 | Raster primary pass is cheaper than ray-cast primary *and* scales better with object count | ms for the primary pass at 15, 140 and 1000 primitives | Similar at 15; raster ≫ faster at 1000 (no per-pixel loop over primitives) |
+    ./lean-pathtracer/RESEARCH.md:261:| H50 | MetalFX temporal upscaling from 320×180 beats native 640×360 at equal time | rmse vs native reference, scripted motion | Win on efficiency, loss on thin features (the mirror reflections) |
+    ./lean-pathtracer/reports/2026-11-29-w2-quality-harness.md:5:`--no-nee` flag (NEE stays the default) in all backends, plus `pathtracer quality`:
+    ./lean-pathtracer/reports/2026-11-29-w2-quality-harness.md:10:  `0xFFFFFFFF` when set. Emit gate widened to `spec || g_no_nee || mirror`
+    ./lean-pathtracer/reports/2026-11-29-w2-quality-harness.md:13:  `spec || u.light == 0xFFFFFFFFu || mirror` (host already overrides `u.light`;
+    ./lean-pathtracer/reports/2026-11-29-w2-quality-harness.md:17:  now `countEmit := spec || light == s.count || mirror`.
+    ./lean-pathtracer/reports/2026-11-29-w2-quality-harness.md:26:  `pathtracer quality [W H]` command (default 160x90); usage updated.
+    ./lean-pathtracer/reports/2026-11-29-w2-quality-harness.md:43:- `pathtracer check 64 36 16` / `--no-nee`; `check 320 180 256` / `--no-nee`.
+    ./lean-pathtracer/reports/2026-11-29-w2-quality-harness.md:44:- `pathtracer quality 160 90` × 3 rounds (sequential; MSE bit-identical every round).
+    ./lean-pathtracer/reports/2026-11-29-w2-quality-harness.md:45:- `pathtracer bench 160 90 2 0 c|lean` × 3 rounds each, interleaved on/off/on/off… (R1 on,off R2 on,off R3 on,off).
+    ./lean-pathtracer/reports/2026-11-29-w2-quality-harness.md:46:- `pathtracer bench 80 45 1 1024 c` (±`--no-nee`), `bench 40 22 1 {1024,16384} c` (±`--no-nee`)
+    ./lean-pathtracer/reports/2026-11-29-w2-quality-harness.md:50:  gated and passed; runtime path mirrors C exactly).
+    ./lean-pathtracer/reports/2026-11-29-w2-quality-harness.md:78:  documented post-mirror-fix values); off PASS (mse 0.49/0.41, tile 0.43/0.13).
+    ./lean-pathtracer/reports/2026-11-29-w2-quality-harness.md:111:  with uniform spatial distribution (no leak cluster near light/mirror) and
+    ./lean-pathtracer/hypotheses/README.md:28:2. Correctness gates come first: any change to a renderer must keep `pathtracer check` passing
+    ./glitch_reality7.py:6:# collapsing light: last photon core + infall rings
+    ./glitch_reality7.py:78:out=bytearray()
+    ./lean-pathtracer/PathTracer/Scene.lean:4:The scene is one flat `FloatArray` (20 floats per primitive). The Lean kernel reads
+    ./lean-pathtracer/PathTracer/Scene.lean:17:mat: 0 diffuse, 1 mirror. -/
+    ./lean-pathtracer/PathTracer/Scene.lean:21:  data  : FloatArray
+    ./lean-pathtracer/PathTracer/Scene.lean:33:raw array load. The proof shows the wrapped index still lands in bounds:
+    ./lean-pathtracer/PathTracer/Scene.lean:64:  let data := rows.foldl (fun acc r => r.toArray.foldl (·.push ·) acc) FloatArray.empty
+    ./lean-pathtracer/PathTracer/Scene.lean:66:  else ⟨FloatArray.empty, 0, rfl⟩   -- unreachable; keeps `ofRows` total
+    ./lean-pathtracer/PathTracer/Scene.lean:69:    (mirror := false) : Vector Float stride :=
+    ./lean-pathtracer/PathTracer/Scene.lean:70:  #v[0, if mirror then 1 else 0, r, 0, c.1, c.2.1, c.2.2, 0, 0, 0, 0, 0,
+    ./lean-pathtracer/PathTracer/Scene.lean:92:  sphere (30, 16, 60) 16 (0.95, 0.95, 0.95) (0, 0, 0) (mirror := true),
+    ./lean-pathtracer/PathTracer/Scene.lean:113:    sphere (25, 13, 45) 13 (0.95, 0.95, 0.95) (0, 0, 0) (mirror := true),
+    ./lean-pathtracer/PathTracer/Scene.lean:157:    sphere (25, 13, 45) 13 (0.95, 0.95, 0.95) (0, 0, 0) (mirror := true),
+    ./lean-pathtracer/PathTracer/Scene.lean:173:def movingBounds (prev cur : Scene) : FloatArray := Id.run do
+    ./lean-pathtracer/PathTracer/Scene.lean:174:  let mut out := FloatArray.empty
+    ./lean-pathtracer/PathTracer/Scene.lean:196:def Camera.toBuffer (c : Camera) (aspect : Float) : FloatArray :=
+    ./lean-pathtracer/PathTracer/Scene.lean:210:  FloatArray.mk #[c.px, c.py, c.pz, fx, fy, fz, rx, 0, rz, ux, uy, uz, c.tanHalf, aspect, 0, 0]
+    ./lean-pathtracer/SPEC.md:1:# lean-pathtracer: specification, hypotheses, proofs, complexity, verification
+    ./lean-pathtracer/SPEC.md:10:- **Scene** `S`: flat `FloatArray`, `|S| = count * stride`, `stride = 20`.
+    ./lean-pathtracer/SPEC.md:12:  `kind ∈ {0 sphere, 1 plane, 2 disk}`, `mat ∈ {0 diffuse, 1 mirror}`.
+    ./lean-pathtracer/SPEC.md:77:  `FloatArray` ranges. Law used: disjoint-write commutativity.
+    ./lean-pathtracer/SPEC.md:118:  Spurious behavior vs concrete: light leaks through the mirror ball, missing
+    ./lean-pathtracer/SPEC.md:119:  interreflection. Refinement steps actually taken: depth-5, mirror branch,
+    ./lean-pathtracer/SPEC.md:124:  the flag false after diffuse→mirror (spurious in the model, real in the images:
+    ./lean-pathtracer/SPEC.md:130:- Minimal violation breaking the guarantee: sharing the accumulator `FloatArray`
+    ./lean-pathtracer/SPEC.md:147:  executable as `pathtracer check`. Per-pixel equality is the wrong
+    ./lean-pathtracer/SPEC.md:183:  or cost-aware tiling would be the refinement if variance (mirror ball region)
+    ./lean-pathtracer/SPEC.md:197:  arithmetic, GC array headers/refcount ops, `Nat` counters. Next measurement:
+    ./lean-pathtracer/SPEC.md:217:| H4 | All three backends agree on converged image | `pathtracer check` (256 spp, 2 cameras, 16×16 tile means, tol 1.5) | CONFIRMED on M1 GPU: worst tile 0.08 levels; metal-c MSE 0.00, c-lean 0.12 |
+    ./lean-pathtracer/SPEC.md:223:| H9 | Tile-mean `check` detects missing transport, not just noise | Mutation: delete the post-mirror `spec = 1` in C, rerun `check` | CONFIRMED: worst tile 6.7 vs 0.08 baseline (~80x separation); exactly the C pairs fail, exit 1 |
+    ./lean-pathtracer/SPEC.md:244:- Memory: accumulator traffic (§16) lower-bounds Lean at ≥1 array pass/sample;
+    ./lean-pathtracer/SPEC.md:258:| NEE exactly-once counting | `Transport.exactly_once` (+ counterexample), used by `Fast` | C/Metal mirror it by hand → `check` |
+    ./lean-pathtracer/SPEC.md:259:| Cross-backend equality | — | `pathtracer check` (H4/H9), exit code gates CI |
+    ./lean-pathtracer/SPEC.md:264:- Rendering equation: Kajiya 1986; path tracing / Monte Carlo: Veach 1997
+    ./lean-pathtracer/SPEC.md:269:  path tracer where the accumulator optimization is a `@[csimp]`-checked proof
+    ./lean-pathtracer/SPEC.md:275:  over `(Scene, FloatArray)` — the smallest structure satisfying the contract
+    ./lean-pathtracer/SPEC.md:288:- `LeanCpu.frame` now assembles the frame with one preallocated `ByteArray` +
+    ./lean-pathtracer/SPEC.md:306:- Bug found by review: C and Metal never reset `spec` after a mirror bounce, so
+    ./lean-pathtracer/SPEC.md:307:  diffuse→mirror→light transport was dropped (biased; Lean was correct). It was
+    ./lean-pathtracer/SPEC.md:311:- `pathtracer check`: H4 confirmed on GPU, H9 mutation-tested.
+    ./lean-pathtracer/SPEC.md:321:| H11 | Piping Metal frames to `sdl-host` caps the viewer well below `bench` | `pathtracer view --frames N` (per-stage timing) | **CONFIRMED**: 110 fps; present 5.6 ms of an 9 ms frame. Fix: Metal renders inside `sdl-host` (shared `native/metal_backend.m`), only the camera crosses the pipe → **171 fps** (host: render 3.6 ms + present 1.6 ms) |
+    ./lean-pathtracer/SPEC.md:323:| H27 | The NEE-on vs NEE-off mean gap (2.7 levels) is the depth cap, not an estimator bug | Converged means, C, 8192 spp: on d5 / off d5 / off d6 | **CONFIRMED**: 146.48 / 143.75 / **146.88**. NEE at depth d reaches one bounce further (≈ off at d+1); residual 0.4 = mirror-terminated paths |
+    ./lean-pathtracer/SPEC.md:325:| H29 | Early-frame white specks at 1 spp are fireflies | `pathtracer noise`: specks vs clamp level | **REFUTED at 1 spp**: clamp barely helps (0.85% → 0.71%); it is plain variance. Clamp helps from 4 spp (clamp 2: 0.72% → 0.06%), bias −2.0 mean / 6.0 max-tile levels at 1024 spp |
+    ./lean-pathtracer/SPEC.md:358:| H38 | "Settles, then deteriorates" = the clamp switching off (global count > 256) while animation caps each pixel at 32 samples | `pathtracer temporal` part 1: static showcase, history 32, 2 spp/frame, old vs new clamp schedule | **CONFIRMED**: old schedule rmse 4.84 → 5.8 exactly at frame ~128 (256 samples), specks appear and persist; new `clamp = max 2 (0.05·neff)` holds 4.80, no specks |
+    ./lean-pathtracer/SPEC.md:360:| H35 | RIS (M candidates, 1 shadow ray) beats uniform light NEE at equal time | `pathtracer restir`: efficiency 1/(mse·time) | **PARTLY**: 1.5–1.8x at 3 lights, ~2.5x at 32–128 lights (M=8–16). Converged RIS matches the reference (worst tile 0.3–0.56): unbiased |
+    ./lean-pathtracer/SPEC.md:362:| H39 (new) | With many lights, intersection (every ray tests every light disk), not sampling, is the bottleneck | ms/frame vs light count | **SUPPORTED**: 5.7 → 7.4 → 15 → 45 ms/frame for 3 → 128 lights. Next: cull the coplanar ceiling lights with one plane test + grid lookup (a tiny light BVH) |
+    ./lean-pathtracer/SPEC.md:369:`restir` harnesses. `check` (reference path tracer, RIS off) still passes on both scenes.
+    ./lean-pathtracer/hypotheses/registry.tsv:2:H47    Raster G-buffer (sphere impostors) matches ray-cast primary hits    wA    PROPOSED    yes    validate/H47.sh
+    ./lean-pathtracer/hypotheses/registry.tsv:3:H48    Raster primary pass cheaper than ray-cast and scales better with object count    wA    PROPOSED    yes    validate/H48.sh
+    ./lean-pathtracer/native/sdl_host.c:1:// sdl-host: tiny SDL2 window/input helper for the Lean path tracer.
+    ./lean-pathtracer/native/sdl_host.c:52:  const char *title = argc > 4 ? argv[4] : "pathtracer";
+    ./lean-pathtracer/native/kernel.metal:74:  // History mode (animation): each pixel remembers which object its center ray sees. If that
+    ./lean-pathtracer/native/kernel.metal:140:        spec = true;  // NEE can't sample light through a mirror, so the next BSDF hit must count
+    ./lean-pathtracer/native/kernel.metal:149:          // shadow ray. Unbiased: p̂ > 0 wherever F > 0 (F = p̂·Le/(π·lum)·V, up to T).
+    ./lean-pathtracer/README.md:1:# lean-pathtracer
+    ./lean-pathtracer/README.md:3:A small Monte Carlo path tracer in Lean 4 (v4.36, no Mathlib, core only).
+    ./lean-pathtracer/README.md:5:mirror ball, a matte ball and a disk area light on the ceiling, using
+    ./lean-pathtracer/README.md:21:.lake/build/bin/pathtracer help
+    ./lean-pathtracer/README.md:33:| Pure Lean on CPU | `PathTracer/Fast.lean` (`Fast.renderBand`, driven by `App.LeanCpu.frame`) | Row bands rendered as `Task`s on Lean's worker pool; the image accumulator is a uniquely-owned `FloatArray` updated in place with `set!`; per-sample state is float64. |
+    ./lean-pathtracer/README.md:41:`pathtracer [W H] [scale]` (defaults `640 360`, scale `2`) opens the real-time
+    ./lean-pathtracer/README.md:74:pathtracer bench [W H] [secs] [spp] [bands] [metal|c|lean]
+    ./lean-pathtracer/README.md:91:.lake/build/bin/pathtracer bench 160 90 1 0
+    ./lean-pathtracer/README.md:98:.lake/build/bin/pathtracer bench 320 180 1 0 c
+    ./lean-pathtracer/README.md:101:.lake/build/bin/pathtracer bench 320 180 1 0 lean
+    ./lean-pathtracer/README.md:104:.lake/build/bin/pathtracer bench 320 180 1 4 lean
+    ./lean-pathtracer/README.md:113:pathtracer check [W H SPP] [--no-metal|--cpu-only]
+    ./lean-pathtracer/README.md:117:default view plus a `mirror-floor` view aimed at the floor around the mirror
+    ./lean-pathtracer/README.md:118:ball, where diffuse → mirror → light transport concentrates) on each backend
+    ./lean-pathtracer/README.md:134:.lake/build/bin/pathtracer check 160 90 16 --no-metal
+    ./lean-pathtracer/README.md:136:# PASS  mirror-floor  c-lean: mse 0.84, max tile-mean diff 0.19 (tol 1.5)
+    ./lean-pathtracer/README.md:139:.lake/build/bin/pathtracer check 160 90 16
+    ./lean-pathtracer/README.md:143:.lake/build/bin/pathtracer check 320 180 64 --no-metal
+    ./lean-pathtracer/README.md:145:# PASS  mirror-floor  c-lean: mse 0.38, max tile-mean diff 0.15 (tol 1.5)
+    ./lean-pathtracer/README.md:155:pathtracer render [W H SPP] [out.ppm]
+    ./lean-pathtracer/README.md:163:.lake/build/bin/pathtracer render 64 48 4 /tmp/test_out.ppm
+    ./lean-pathtracer/README.md:166:.lake/build/bin/pathtracer render 160 90 8 /tmp/render_small.ppm
+    ./lean-pathtracer/README.md:190:  mirror bug is kept as the checked counterexample `buggy_drops_light`
+    ./lean-pathtracer/README.md:191:  (diffuse → mirror → light counted zero times). `Fast.radiance` calls the
+    ./lean-pathtracer/README.md:192:  proven `Transport.countNextHit` at all three sites (camera, diffuse, mirror).
+    ./lean-pathtracer/README.md:196:- Cross-backend agreement via `pathtracer check` (SPEC H4/H9): tile means
+    ./lean-pathtracer/README.md:198:  tile `0.08` levels; a reintroduced post-mirror `spec` bug shows `6.7` vs
+    ./lean-pathtracer/README.md:226:- H9: deleting the post-mirror `spec = 1` in C breaks exactly the C pairs with
+    ./lean-pathtracer/README.md:235:  thermal variance). H7: `foldl ++` → one preallocated `ByteArray` + ordered
+    ./lean-pathtracer/PathTracer/FFI.lean:8:@[extern "pt_poll"] opaque poll : IO FloatArray
+    ./lean-pathtracer/PathTracer/FFI.lean:9:@[extern "pt_present_rgba"] opaque presentRGBA (rgba : @& ByteArray) : IO Unit
+    ./lean-pathtracer/PathTracer/FFI.lean:11:@[extern "pt_metal_init"] opaque metalInit (src : @& String) (scene : @& FloatArray) (w h : UInt32) : IO Unit
+    ./lean-pathtracer/PathTracer/FFI.lean:13:@[extern "pt_metal_render"] opaque metalRender (cam : @& FloatArray) (accum seed spp depth : UInt32) (clampMax : Float) : IO Unit
+    ./lean-pathtracer/PathTracer/FFI.lean:22:@[extern "pt_c_set_scene"] opaque cSetScene (scene : @& FloatArray) : IO Unit
+    ./lean-pathtracer/PathTracer/FFI.lean:28:@[extern "pt_metal_set_scene"] opaque metalSetScene (scene : @& FloatArray) : IO Unit
+    ./lean-pathtracer/PathTracer/FFI.lean:31:@[extern "pt_metal_set_movers"] opaque metalSetMovers (bounds : @& FloatArray) : IO Unit
+    ./lean-pathtracer/PathTracer/FFI.lean:33:@[extern "pt_c_init"] opaque cInit (scene : @& FloatArray) (w h : UInt32) : IO Unit
+    ./lean-pathtracer/PathTracer/FFI.lean:34:@[extern "pt_c_render"] opaque cRender (cam : @& FloatArray) (accum seed spp depth : UInt32) : IO Unit
+    ./lean-pathtracer/PathTracer/FFI.lean:38:@[extern "pt_read_rgba"] opaque readRGBA (backend : UInt32) : IO ByteArray
+    ./lean-pathtracer/lake-manifest.json:4: "name": "pathtracer",
+    ./lean-pathtracer/lakefile.lean:4:package pathtracer
+    ./lean-pathtracer/lakefile.lean:34:/-- Objective-C glue: SDL2 window, Metal host, C reference tracer. Built with Apple clang. -/
+    ./lean-pathtracer/lakefile.lean:62:lean_exe pathtracer where
+    ./lean-pathtracer/native/metal_backend.h:3:// real-time viewer). One implementation, so `pathtracer check` tests what the viewer runs.
+    ./lean-pathtracer/hypotheses/INTEGRATION.md:4:`/Users/jv/projects/agent-lab/lean-pathtracer-workers/{wA,wB,wC,wD,wE}` (logs: `../wX.log`,
+    ./lean-pathtracer/hypotheses/INTEGRATION.md:23:      Also run `pathtracer check` (full, with Metal) there. A worker whose `check` fails is not merged.
+    ./lean-pathtracer/hypotheses/INTEGRATION.md:27:      `git apply --directory=lean-pathtracer --reject --verbose`. **Check that hunks really
+    ./lean-pathtracer/hypotheses/INTEGRATION.md:38:- `git apply` from inside `lean-pathtracer/` silently skips every file: always use `--directory` from the repo root.
+    ./lean-pathtracer/ROADMAP.md:1:# lean-pathtracer roadmap
+    ./lean-pathtracer/ROADMAP.md:16:| Tested | `pathtracer check`: Metal, C and Lean agree to within 0.08 levels per tile; a reintroduced bug shows 6.7 (H4, H9) |
+    ./lean-pathtracer/ROADMAP.md:26:      raise fixes, `Transport.lean`, `check`. Unstage the stray `../shot_*.ppm`
+    ./lean-pathtracer/ROADMAP.md:28:- [ ] Add `shot_*.ppm`, `*.png` and `pathtracerstart.txt` to `.gitignore`.
+    ./lean-pathtracer/ROADMAP.md:33:- [ ] Make `lake build && pathtracer check` the gate before every commit. Skip
+    ./lean-pathtracer/ROADMAP.md:39:Done when: a clean checkout followed by `lake build && pathtracer check` passes,
+    ./lean-pathtracer/ROADMAP.md:45:Today every Metal frame is copied GPU → CPU → Lean `ByteArray` → pipe → `sdl-host`
+    ./lean-pathtracer/ROADMAP.md:66:`pathtracer quality`: the time for each backend to reach a fixed MSE against a
+    ./lean-pathtracer/ROADMAP.md:88:3. A `Float32` path (`FloatArray` → `Float32` storage), so the CPU does the same
+    ./lean-pathtracer/ROADMAP.md:98:  Lean kernel by hand, which is exactly how the mirror bug happened. Write the
+    ./lean-pathtracer/ROADMAP.md:107:  so `countNextHit .glass = true` by the same argument as for mirrors).
+    ./lean-pathtracer/ROADMAP.md:136:the float32 RNG [0,1) fix (P5/H17), early-exit shadow rays (H21), the branchless
+    ./lean-pathtracer/ROADMAP.md:137:orthonormal basis (H19), and a shared integer-ULP ray offset (H18). Upgrade `check`
+    ./lean-pathtracer/PathTracer/Host.lean:10:def readExactly (h : IO.FS.Handle) (n : Nat) : IO ByteArray := do
+    ./lean-pathtracer/PathTracer/Host.lean:11:  let mut out := ByteArray.emptyWithCapacity n
+    ./lean-pathtracer/PathTracer/Host.lean:20:def writeAll (h : IO.FS.Handle) (buf : ByteArray) : IO Unit := do
+    ./lean-pathtracer/PathTracer/Host.lean:29:  let mut bs := ByteArray.empty
+    ./lean-pathtracer/PathTracer/Host.lean:43:/-- The 10-float input snapshot, mirroring `FFI.poll`'s layout. -/
+    ./lean-pathtracer/PathTracer/Host.lean:44:def zeroInput : FloatArray :=
+    ./lean-pathtracer/PathTracer/Host.lean:45:  FloatArray.mk (Array.replicate 12 0)
+    ./lean-pathtracer/PathTracer/Host.lean:47:def parseInput (line : String) : FloatArray :=
+    ./lean-pathtracer/PathTracer/Host.lean:49:  FloatArray.mk ((Array.range 12).map fun i => nums[i]?.getD 0)
+    ./lean-pathtracer/PathTracer/Host.lean:71:    throw (IO.userError s!"sdl-host missing at {host}; run `lake build` in lean-pathtracer/")
+    ./lean-pathtracer/PathTracer/Host.lean:76:def present (s : Session) (img : ByteArray) : IO FloatArray := do
+    ./lean-pathtracer/PathTracer/Host.lean:77:  let mut msg := ByteArray.emptyWithCapacity (1 + img.size)
+    ./lean-pathtracer/PathTracer/Host.lean:85:def pushU32 (b : ByteArray) (x : UInt32) : ByteArray :=
+    ./lean-pathtracer/PathTracer/Host.lean:88:def pushF32 (b : ByteArray) (x : Float) : ByteArray := pushU32 b x.toFloat32.toBits
+    ./lean-pathtracer/PathTracer/Host.lean:91:def metalInit (s : Session) (src : String) (scene : FloatArray) : IO Unit := do
+    ./lean-pathtracer/PathTracer/Host.lean:93:  let mut msg := pushU32 (ByteArray.empty.push 'I'.toNat.toUInt8) bs.size.toUInt32
+    ./lean-pathtracer/PathTracer/Host.lean:106:def metalFrame (s : Session) (cam : FloatArray) (accum seed spp depth : UInt32) (clampMax : Float := 0)
+    ./lean-pathtracer/PathTracer/Host.lean:107:    (history : Float := 0) : IO FloatArray := do
+    ./lean-pathtracer/PathTracer/Host.lean:108:  let mut msg := ByteArray.empty.push 'M'.toNat.toUInt8
+    ./lean-pathtracer/PathTracer/Host.lean:120:def setScene (s : Session) (scene : FloatArray) : IO Unit := do
+    ./lean-pathtracer/PathTracer/Host.lean:121:  let mut msg := pushU32 (ByteArray.empty.push 'S'.toNat.toUInt8) (scene.size / 20).toUInt32
+    ./lean-pathtracer/PathTracer/Host.lean:129:  let msg := pushU32 (pushU32 (pushU32 (ByteArray.empty.push 'O'.toNat.toUInt8) ris) spatial) flags
+    ./lean-pathtracer/PathTracer/Host.lean:134:def setMovers (s : Session) (bounds : FloatArray) : IO Unit := do
+    ./lean-pathtracer/PathTracer/Host.lean:135:  let mut msg := pushU32 (ByteArray.empty.push 'V'.toNat.toUInt8) (bounds.size / 4).toUInt32
+    ./lean-pathtracer/PathTracer/Host.lean:146:  let mut msg := ByteArray.emptyWithCapacity (3 + bs.size)
+    ./lean-pathtracer/PathTracer/Host.lean:154:  writeAll s.stdin (ByteArray.empty.push 'Q'.toNat.toUInt8)
+    ./lean-pathtracer/PathTracer/Fast.lean:14:* The image accumulator is a uniquely referenced `FloatArray`, updated in place.
+    ./lean-pathtracer/PathTracer/Fast.lean:76:conversions happen only at the array boundary, where access was already
+    ./lean-pathtracer/PathTracer/Fast.lean:78:@[inline] def finish (img : FloatArray) (i : USize) (lr lg lb : Float) : FloatArray :=
+    ./lean-pathtracer/PathTracer/Fast.lean:98:`cs·cl·pir2/(π·d²)` when the shadow ray is clear, else `0`. `pir2 = πR²` is the
+    ./lean-pathtracer/PathTracer/Fast.lean:140:    -- shadow ray; occluded iff a hit lands strictly before the light
+    ./lean-pathtracer/PathTracer/Fast.lean:154:when BSDF light-hits still count (camera ray or post-mirror), so direct light is
+    ./lean-pathtracer/PathTracer/Fast.lean:156:def radiance (s : Scene) (img : FloatArray) (i : USize) (rng : UInt32) (depth : Nat)
+    ./lean-pathtracer/PathTracer/Fast.lean:158:    (ox oy oz dx dy dz tr tg tb lr lg lb : Float) : FloatArray :=
+    ./lean-pathtracer/PathTracer/Fast.lean:191:        radiance s img i rng depth nl (Transport.countNextHit (decide (0 < nl)) .mirror) ox oy oz (dx - dn * nx) (dy - dn * ny) (dz - dn * nz)
+    ./lean-pathtracer/PathTracer/Fast.lean:246:def renderBand (s : Scene) (cam : FloatArray) (w h y0 y1 seed spp : Nat)
+    ./lean-pathtracer/PathTracer/Fast.lean:247:    (img : FloatArray) (useNee : Bool := true) : FloatArray :=
+    ./lean-pathtracer/PathTracer/Fast.lean:277:  -- `kf`/`xf`/`yf` mirror `k`/`x`/`y` as `UInt32`/`Float` so no `Nat → Float`
+    ./lean-pathtracer/PathTracer/Fast.lean:280:      (img : FloatArray) : FloatArray :=
+    ./lean-pathtracer/NEE_DESIGN.md:13:3. Shadow ray `x + n·offset → w`: occluded iff any hit `t ∈ (0, d − offset)`.
+    ./lean-pathtracer/NEE_DESIGN.md:27:Without a guard, direct lighting is counted twice (NEE shadow ray + BSDF ray
+    ./lean-pathtracer/NEE_DESIGN.md:30:- Camera ray starts `spec = true`.
+    ./lean-pathtracer/NEE_DESIGN.md:32:  (specular paths are unsampleable by NEE); outgoing ray has `spec = true`.
+    ./lean-pathtracer/NEE_DESIGN.md:35:  light, which has no NEE vertex); outgoing ray has `spec = false`.
+    ./lean-pathtracer/NEE_DESIGN.md:39:throughput. Paths through a mirror keep emit via the mirror rule. This is the
+    ./lean-pathtracer/NEE_DESIGN.md:60:  uint to `g_light`. Kernel mirrors the C logic. Verified on the M1 GPU: the kernel compiles at runtime and passes `check` (H4).
+    ./lean-pathtracer/NEE_DESIGN.md:65:- **`pathtracer check` passes**: every pair of backends agrees on 16x16
+    ./lean-pathtracer/NEE_DESIGN.md:69:  reset `spec` after a mirror bounce, so diffuse -> mirror -> light was counted
+    ./lean-pathtracer/NEE_DESIGN.md:77:  `MSE(64spp-new, 64spp-old) ≈ 0` (no energy lost — mirror reflection intact).
+    ./lean-pathtracer/NEE_DESIGN.md:81:One extra full scene scan (shadow ray) per diffuse bounce ≈ up to 2x isect work
+    ./lean-pathtracer/native/native.m:2:// and a plain-C CPU reference tracer (same algorithm, float32, GCD-parallel).
+    ./lean-pathtracer/native/native.m:42:  if (lean_sarray_size(bytes) >= (size_t)g_w * g_h * 4) present(lean_sarray_cptr(bytes));
+    ./lean-pathtracer/native/native.m:46:// Input snapshot as a FloatArray:
+    ./lean-pathtracer/native/native.m:78:  lean_object* arr = lean_alloc_sarray(sizeof(double), 10, 10);
+    ./lean-pathtracer/native/native.m:79:  memcpy(lean_float_array_cptr(arr), v, sizeof v);
+    ./lean-pathtracer/native/native.m:101:  size_t n = lean_sarray_size(scene);
+    ./lean-pathtracer/native/native.m:102:  double *d = lean_float_array_cptr(scene);
+    ./lean-pathtracer/native/native.m:111:  size_t n = lean_sarray_size(b);
+    ./lean-pathtracer/native/native.m:112:  double *d = lean_float_array_cptr(b);
+    ./lean-pathtracer/native/native.m:123:  size_t n = lean_sarray_size(scene);
+    ./lean-pathtracer/native/native.m:124:  double* src = lean_float_array_cptr(scene);
+    ./lean-pathtracer/native/native.m:137:  double* s = lean_float_array_cptr(cam);
+    ./lean-pathtracer/native/native.m:148:  size_t n = lean_sarray_size(scene);
+    ./lean-pathtracer/native/native.m:149:  double *d = lean_float_array_cptr(scene);
+    ./lean-pathtracer/native/native.m:159:  double *s = lean_float_array_cptr(cam);
+    ./lean-pathtracer/native/native.m:232:        spec = 1;  // NEE can't sample light through a mirror, so the next BSDF hit must count
+    ./lean-pathtracer/native/native.m:316:  lean_object* arr = lean_alloc_sarray(1, n, n);
+    ./lean-pathtracer/native/native.m:318:  if (src) memcpy(lean_sarray_cptr(arr), src, n); else memset(lean_sarray_cptr(arr), 0, n);
+    ./lean-pathtracer/PathTracer/Render.lean:4:# A small Monte Carlo path tracer
+    ./lean-pathtracer/PathTracer/Render.lean:47:  | mirror
+    ./lean-pathtracer/PathTracer/Render.lean:57:def scene : Array Sphere := #[
+    ./lean-pathtracer/PathTracer/Render.lean:64:  ⟨⟨30, 16, 60⟩, 16, ⟨0.999, 0.999, 0.999⟩, .zero, .mirror⟩,         -- mirror ball
+    ./lean-pathtracer/PathTracer/Render.lean:89:/-- Radiance along a ray. Structural recursion on `depth` ⇒ provably terminates. -/
+    ./lean-pathtracer/PathTracer/Render.lean:100:      | .mirror =>
+    ./lean-pathtracer/PathTracer/Render.lean:151:def toPPM {w h : Nat} (img : Vector (Vector V3 w) h) : ByteArray :=
+    ./lean-pathtracer/PathTracer/Render.lean:153:  Fin.foldl h (fun (bytes : ByteArray) y =>
+    ./lean-pathtracer/PathTracer/Render.lean:154:    Fin.foldl w (fun (bytes : ByteArray) x =>
+    ./lean-pathtracer/PathTracer/Transport.lean:5:* **NEE**: at a vertex we connect a shadow ray straight to the light, or
+    ./lean-pathtracer/PathTracer/Transport.lean:10:mirror has a delta BSDF, so a random light point is never along the reflection).
+    ./lean-pathtracer/PathTracer/Transport.lean:16:Metal kernels mirror it by hand and are checked by `pathtracer check` (SPEC §18, H9).
+    ./lean-pathtracer/PathTracer/Transport.lean:21:/-- The kind of vertex a ray leaves from. -/
+    ./lean-pathtracer/PathTracer/Transport.lean:22:inductive Vertex | camera | diffuse | mirror
+    ./lean-pathtracer/PathTracer/Transport.lean:34:  | .camera | .mirror => true
+    ./lean-pathtracer/PathTracer/Transport.lean:44:Those kernels left `spec` unchanged at a mirror, so after a diffuse bounce it stayed
+    ./lean-pathtracer/PathTracer/Transport.lean:50:  | .mirror => prev   -- bug: should be `true`
+    ./lean-pathtracer/PathTracer/Transport.lean:52:/-- The smallest violating path, camera → diffuse → mirror → light: the light seen in
+    ./lean-pathtracer/PathTracer/Transport.lean:53:the mirror from a diffuse surface is counted **zero** times, which biases the image (the
+    ./lean-pathtracer/PathTracer/Transport.lean:54:mirror ball's caustic disappears). -/
+    ./lean-pathtracer/PathTracer/Transport.lean:56:    (buggyCountNextHit (countNextHit true .diffuse) .mirror).toNat + (neeAt true .mirror).toNat = 0 := by
+    ./lean-pathtracer/PathTracer/App.lean:11:/-- Zero a float array in place (it is uniquely owned inside the task). -/
+    ./lean-pathtracer/PathTracer/App.lean:12:def zeroFill (a : FloatArray) : FloatArray :=
+    ./lean-pathtracer/PathTracer/App.lean:14:  let rec go (i : Nat) (a : FloatArray) : FloatArray :=
+    ./lean-pathtracer/PathTracer/App.lean:22:def toneMap (a : FloatArray) (spp : Nat) (out : ByteArray) : ByteArray :=
+    ./lean-pathtracer/PathTracer/App.lean:29:  let rec go (p : Nat) (out : ByteArray) : ByteArray :=
+    ./lean-pathtracer/PathTracer/App.lean:37:  bands : Array FloatArray
+    ./lean-pathtracer/PathTracer/App.lean:40:  ⟨(Array.range nb).map fun b =>
+    ./lean-pathtracer/PathTracer/App.lean:42:    FloatArray.mk (Array.replicate (3 * w * rows) 0)⟩
+    ./lean-pathtracer/PathTracer/App.lean:45:def LeanCpu.frame (st : LeanCpu) (s : Scene) (cam : FloatArray) (w h accum seed spp : Nat) (useNee : Bool := true) :
+    ./lean-pathtracer/PathTracer/App.lean:46:    LeanCpu × ByteArray :=
+    ./lean-pathtracer/PathTracer/App.lean:55:      (band, toneMap band total (ByteArray.emptyWithCapacity (band.size / 3 * 4)))
+    ./lean-pathtracer/PathTracer/App.lean:61:  let out := ByteArray.emptyWithCapacity total4
+    ./lean-pathtracer/PathTracer/App.lean:80:def updateCamera (c : Camera) (inp : FloatArray) (dt : Float) : Camera × Bool :=
+    ./lean-pathtracer/PathTracer/App.lean:107:  let host ← Host.spawn w h scale "Lean path tracer"
+    ./lean-pathtracer/PathTracer/App.lean:171:    if !animating && backend == .metal then Host.setMovers host FloatArray.empty
+    ./lean-pathtracer/PathTracer/App.lean:178:    -- to the unbiased result. `pathtracer noise` measured clamp 2: specks at 4 spp
+    ./lean-pathtracer/PathTracer/App.lean:241:def writePPM (path : String) (w h : Nat) (rgba : ByteArray) : IO Unit := do
+    ./lean-pathtracer/PathTracer/App.lean:328:def compareRGBA (w h : Nat) (a b : ByteArray) : Float × Float := Id.run do
+    ./lean-pathtracer/PathTracer/App.lean:348:/-- Cameras: the default view, plus one aimed at the floor around the mirror ball, where
+    ./lean-pathtracer/PathTracer/App.lean:349:diffuse → mirror → light transport (the H9 counterexample) concentrates. -/
+    ./lean-pathtracer/PathTracer/App.lean:351:  [("default", {}), ("mirror-floor", { px := 45, py := 62, pz := 125, yaw := -0.25, pitch := -0.75 })]
+    ./lean-pathtracer/PathTracer/App.lean:375:      let mut m : ByteArray := ByteArray.empty
+    ./lean-pathtracer/PathTracer/App.lean:382:      let pairs : List (String × ByteArray × ByteArray) :=
+    ./lean-pathtracer/PathTracer/App.lean:405:def speckFraction (w h : Nat) (img ref : ByteArray) : Float := Id.run do
+    ./lean-pathtracer/PathTracer/App.lean:415:def meanDiff (w h : Nat) (img ref : ByteArray) : Float := Id.run do
+    ./lean-pathtracer/PathTracer/App.lean:496:def metalReference (s : Scene) (camBuf : FloatArray) (spp : Nat) : IO ByteArray := do
+    ./lean-pathtracer/PathTracer/App.lean:541:      metalSetMovers (if deps then movingBounds prev cur else FloatArray.empty)
+    ./lean-pathtracer/PathTracer/App.lean:544:    metalSetMovers FloatArray.empty
+    ✓ • 0ms
+
+## Activity
+
+    $ ls lean-pathtracer/PathTracer; rg -n "inductive Material|structure Sphere|def .*trace|scene|Material|kind" lean-pathtracer/PathTracer
+    App.lean
+    FFI.lean
+    Fast.lean
+    Host.lean
+    Render.lean
+    Scene.lean
+    Transport.lean
+    Verified.lean
+    lean-pathtracer/PathTracer/Scene.lean:4:The scene is one flat `FloatArray` (20 floats per primitive). The Lean kernel reads
+    lean-pathtracer/PathTracer/Scene.lean:15:`[kind, mat, radius, planeD, cx,cy,cz,_, nx,ny,nz,_, r,g,b,_, er,eg,eb,_]`.
+    lean-pathtracer/PathTracer/Scene.lean:16:kind: 0 sphere, 1 plane (n·p = planeD), 2 disk (center, normal, radius).
+    lean-pathtracer/PathTracer/Scene.lean:61:/-- Build a scene from per-primitive rows, proving the size invariant once. -/
+    lean-pathtracer/PathTracer/Scene.lean:96:/-- Showcase scene at time `t` (seconds): three colored ceiling lights and six spheres,
+    lean-pathtracer/PathTracer/Scene.lean:165:/-- Scenes by name (CLI `--scene`): `cornell`, `showcase`, or `lights<N>` (e.g. `lights32`). -/
+    lean-pathtracer/PathTracer/Scene.lean:166:def sceneNamed (name : String) (t : Float := 0) : Scene :=
+    lean-pathtracer/PathTracer/FFI.lean:11:@[extern "pt_metal_init"] opaque metalInit (src : @& String) (scene : @& FloatArray) (w h : UInt32) : IO Unit
+    lean-pathtracer/PathTracer/FFI.lean:21:/-- Replace the C backend's scene without resetting its buffers (animation). -/
+    lean-pathtracer/PathTracer/FFI.lean:22:@[extern "pt_c_set_scene"] opaque cSetScene (scene : @& FloatArray) : IO Unit
+    lean-pathtracer/PathTracer/FFI.lean:27:/-- Replace the Metal scene (animation), keeping accumulation buffers. -/
+    lean-pathtracer/PathTracer/FFI.lean:28:@[extern "pt_metal_set_scene"] opaque metalSetScene (scene : @& FloatArray) : IO Unit
+    lean-pathtracer/PathTracer/FFI.lean:33:@[extern "pt_c_init"] opaque cInit (scene : @& FloatArray) (w h : UInt32) : IO Unit
+    lean-pathtracer/PathTracer/Render.lean:45:inductive Material where
+    lean-pathtracer/PathTracer/Render.lean:49:structure Sphere where
+    lean-pathtracer/PathTracer/Render.lean:54:  mat    : Material
+    lean-pathtracer/PathTracer/Render.lean:57:def scene : Array Sphere := #[
+    lean-pathtracer/PathTracer/Render.lean:82:  scene.foldl (init := none) fun best s =>
+    lean-pathtracer/PathTracer/Render.lean:90:def trace : (depth : Nat) → V3 → V3 → Rng → V3 × Rng
+    lean-pathtracer/PathTracer/App.lean:97:def viewer (w h scale : Nat) (maxFrames : Nat := 0) (sceneName : String := "showcase") : IO Unit := do
+    lean-pathtracer/PathTracer/App.lean:100:  let animated := sceneName != "cornell"
+    lean-pathtracer/PathTracer/App.lean:101:  let mut s := sceneNamed sceneName 0
+    lean-pathtracer/PathTracer/App.lean:163:      s := sceneNamed sceneName animT
+    lean-pathtracer/PathTracer/App.lean:362:  -- both scenes; showcase at t = 0.7 so the moving ball is mid-orbit
+    lean-pathtracer/PathTracer/App.lean:363:  for sceneName in ["cornell", "showcase"] do
+    lean-pathtracer/PathTracer/App.lean:364:    let s := sceneNamed sceneName 0.7
+    lean-pathtracer/PathTracer/App.lean:373:      let name := s!"{sceneName}/{camName}"
+    lean-pathtracer/PathTracer/App.lean:478:/-- Offline Metal screenshot of a scene at time `t` (default camera). -/
+    lean-pathtracer/PathTracer/App.lean:479:def shot (sceneName : String) (t : Float) (w h spp : Nat) (out : String) : IO Unit := do
+    lean-pathtracer/PathTracer/App.lean:480:  let s := sceneNamed sceneName t
+    lean-pathtracer/PathTracer/App.lean:489:  IO.println s!"wrote {out} ({sceneName}, t={t}, {w}x{h}, {spp} spp)"
+    lean-pathtracer/PathTracer/App.lean:504:1. Deterioration: static scene, 32-sample history (as while animating), old clamp schedule
+    lean-pathtracer/PathTracer/App.lean:559:Per scene: converged uniform-NEE reference; per mode: rmse of a fresh 4-spp frame, ms per
+    lean-pathtracer/PathTracer/App.lean:563:  let s0 := sceneNamed "showcase" 0.7
+    lean-pathtracer/PathTracer/App.lean:568:  for sceneName in ["showcase", "lights8", "lights32", "lights128"] do
+    lean-pathtracer/PathTracer/App.lean:569:    let s := sceneNamed sceneName 0.7
+    lean-pathtracer/PathTracer/App.lean:588:      IO.println s!"{sceneName}  {if ris == 0 then "uniform  " else s!"RIS M={ris}"}  rmse {r2 mse.sqrt}  {r2 ms} ms/frame  efficiency {r2 (eff / base)}x  converged worst tile {r2 tile}"
+    lean-pathtracer/PathTracer/Host.lean:90:/-- Initialize the host's in-process Metal backend (kernel source + scene, once). -/
+    lean-pathtracer/PathTracer/Host.lean:91:def metalInit (s : Session) (src : String) (scene : FloatArray) : IO Unit := do
+    lean-pathtracer/PathTracer/Host.lean:95:  msg := pushU32 msg (scene.size / 20).toUInt32
+    lean-pathtracer/PathTracer/Host.lean:96:  for x in scene do
+    lean-pathtracer/PathTracer/Host.lean:119:/-- Replace the host's Metal scene (animation; no reply). -/
+    lean-pathtracer/PathTracer/Host.lean:120:def setScene (s : Session) (scene : FloatArray) : IO Unit := do
+    lean-pathtracer/PathTracer/Host.lean:121:  let mut msg := pushU32 (ByteArray.empty.push 'S'.toNat.toUInt8) (scene.size / 20).toUInt32
+    lean-pathtracer/PathTracer/Host.lean:122:  for x in scene do
+    lean-pathtracer/PathTracer/Fast.lean:32:  let kind := s.get k 0
+    lean-pathtracer/PathTracer/Fast.lean:33:  if kind == 0 then
+    lean-pathtracer/PathTracer/Fast.lean:52:    let d := if kind == 1 then s.get k 3
+    lean-pathtracer/PathTracer/Fast.lean:56:    if kind == 1 then t else
+    lean-pathtracer/PathTracer/Fast.lean:85:/-- Number of lights: scenes list their emitters (disks) first, so this is the length of
+    lean-pathtracer/PathTracer/Fast.lean:152:`nl` lights (the scene's first `nl` primitives) drive next-event estimation (`0` disables
+    lean-pathtracer/PathTracer/Fast.lean:268:  -- `USize`, and scene loads go through `Scene.get`, which indexes with `USize`.
+    lean-pathtracer/PathTracer/Transport.lean:21:/-- The kind of vertex a ray leaves from. -/
+    lean-pathtracer/PathTracer/Transport.lean:26:disabled (`--no-nee`, or a scene without a light) nothing is sampled explicitly. -/
+    lean-pathtracer/PathTracer/Transport.lean:37:exactly one estimator. Checked by `decide` over all modes and vertex kinds. -/
+    ✓ • 0ms
+
+## Activity
+
+    $ cat lean-pathtracer/PathTracer/Scene.lean; sed -n '1,100p' lean-pathtracer/PathTracer/Fast.lean
+    /-!
+    # Scene, camera and RNG shared by every backend
+    
+    The scene is one flat `FloatArray` (20 floats per primitive). The Lean kernel reads
+    it directly, and the C and Metal backends receive the same buffer, so all three
+    render the same thing.
+    
+    `Scene` carries a proof that its buffer length is `count * stride`. Lookups
+    are therefore proven in bounds and compile to unchecked loads (see `Scene.get`).
+    -/
+    
+    namespace PathTracer
+    
+    /-- Floats per primitive:
+    `[kind, mat, radius, planeD, cx,cy,cz,_, nx,ny,nz,_, r,g,b,_, er,eg,eb,_]`.
+    kind: 0 sphere, 1 plane (n·p = planeD), 2 disk (center, normal, radius).
+    mat: 0 diffuse, 1 mirror. -/
+    abbrev stride : Nat := 20
+    
+    structure Scene where
+      data  : FloatArray
+      count : Nat
+      hsize : data.size = count * stride
+    
+    theorem Scene.idx_lt (s : Scene) (k : Fin s.count) (j : Fin stride) :
+        k.val * stride + j.val < s.data.size := by
+      have := k.isLt; have := j.isLt; rw [s.hsize]; simp only [stride] at *; omega
+    
+    /-- Field `j` of primitive `k`. Bounds-check free, justified by `idx_lt`.
+    
+    The index is computed with `USize` (machine-word mul/add, no `Nat` boxing
+    traffic) and read through the `USize` `GetElem` instance, which compiles to a
+    raw array load. The proof shows the wrapped index still lands in bounds:
+    `(k*20+j) % 2^bits \le k*20+j < size`, so no overflow assumption is needed. -/
+    @[inline] def Scene.get (s : Scene) (k : Fin s.count) (j : Fin stride) : Float :=
+      let idx : USize := k.val.toUSize * stride.toUSize + j.val.toUSize
+      s.data[idx]'(by
+        have h1 := s.idx_lt k j
+        have h2 : idx.toNat = (k.val * stride + j.val) % 2 ^ System.Platform.numBits := by
+          simp [idx, Nat.toUSize, USize.toNat_add, USize.toNat_mul, stride]
+        rw [h2]
+        exact Nat.lt_of_le_of_lt (Nat.mod_le _ _) h1)
+    
+    /-- A row emits light (nonzero emission channel). -/
+    def isEmitter (r : Vector Float stride) : Bool := r[16] != 0 || r[17] != 0 || r[18] != 0
+    
+    /-- Lights-first order: every emitter before every non-emitter (stable). NEE samples the
+    emissive prefix, and after a diffuse bounce BSDF light hits are not counted, so an emitter
+    outside the prefix would silently vanish from the image. -/
+    def lightsFirst (rows : List (Vector Float stride)) : List (Vector Float stride) :=
+      rows.filter isEmitter ++ rows.filter (fun r => !isEmitter r)
+    
+    /-- Reordering keeps every primitive (a permutation), so no geometry is lost. -/
+    theorem lightsFirst_length (rows : List (Vector Float stride)) :
+        (lightsFirst rows).length = rows.length := by
+      simp only [lightsFirst, List.length_append]
+      induction rows with
+      | nil => rfl
+      | cons r rs ih => cases h : isEmitter r <;> simp [h] <;> omega
+    
+    /-- Build a scene from per-primitive rows, proving the size invariant once. -/
+    def Scene.ofRows (rows' : List (Vector Float stride)) : Scene :=
+      let rows := lightsFirst rows'
+      let data := rows.foldl (fun acc r => r.toArray.foldl (·.push ·) acc) FloatArray.empty
+      if h : data.size = rows.length * stride then ⟨data, rows.length, h⟩
+      else ⟨FloatArray.empty, 0, rfl⟩   -- unreachable; keeps `ofRows` total
+    
+    private def sphere (c : Float × Float × Float) (r : Float) (col emit : Float × Float × Float)
+        (mirror := false) : Vector Float stride :=
+      #v[0, if mirror then 1 else 0, r, 0, c.1, c.2.1, c.2.2, 0, 0, 0, 0, 0,
+         col.1, col.2.1, col.2.2, 0, emit.1, emit.2.1, emit.2.2, 0]
+    
+    private def plane (n : Float × Float × Float) (d : Float) (col : Float × Float × Float) :
+        Vector Float stride :=
+      #v[1, 0, 0, d, 0, 0, 0, 0, n.1, n.2.1, n.2.2, 0, col.1, col.2.1, col.2.2, 0, 0, 0, 0, 0]
+    
+    private def disk (c n : Float × Float × Float) (r : Float) (emit : Float × Float × Float) :
+        Vector Float stride :=
+      #v[2, 0, r, 0, c.1, c.2.1, c.2.2, 0, n.1, n.2.1, n.2.2, 0, 0, 0, 0, 0,
+         emit.1, emit.2.1, emit.2.2, 0]
+    
+    /-- Cornell-style box: x ∈ [0,100], y ∈ [0,80], z ∈ [0,170]. Lights come first (NEE samples
+    the emissive prefix; see `Fast.countLights`). -/
+    def cornell : Scene := Scene.ofRows [
+      disk (50, 79.95, 80) (0, -1, 0) 22 (12, 12, 12), -- area light
+      plane (1, 0, 0) 0 (0.75, 0.25, 0.25),          -- left, red
+      plane (-1, 0, 0) (-100) (0.25, 0.25, 0.75),    -- right, blue
+      plane (0, 0, 1) 0 (0.75, 0.75, 0.75),          -- back
+      plane (0, 0, -1) (-170) (0.1, 0.1, 0.1),       -- front
+      plane (0, 1, 0) 0 (0.75, 0.75, 0.75),          -- floor
+      plane (0, -1, 0) (-80) (0.75, 0.75, 0.75),     -- ceiling
+      sphere (30, 16, 60) 16 (0.95, 0.95, 0.95) (0, 0, 0) (mirror := true),
+      sphere (72, 14, 95) 14 (0.75, 0.75, 0.75) (0, 0, 0)
+    ]
+    
+    /-- Showcase scene at time `t` (seconds): three colored ceiling lights and six spheres,
+    one of which (orange) orbits the room and bounces. Same box as `cornell`. -/
+    def showcase (t : Float := 0) : Scene :=
+      let orbit := 0.6 * t
+      let bx := 50 + 20 * Float.cos orbit
+      let bz := 82 + 20 * Float.sin orbit
+      let by_ := 7 + 9 * Float.abs (Float.sin (2.2 * t))
+      Scene.ofRows [
+        disk (28, 79.95, 55) (0, -1, 0) 9 (14, 10, 6),     -- warm light
+        disk (72, 79.95, 55) (0, -1, 0) 9 (6, 9, 15),      -- cool light
+        disk (50, 79.95, 100) (0, -1, 0) 5 (28, 28, 28),   -- small bright white light
+        plane (1, 0, 0) 0 (0.75, 0.25, 0.25),              -- left, red
+        plane (-1, 0, 0) (-100) (0.25, 0.25, 0.75),        -- right, blue
+        plane (0, 0, 1) 0 (0.75, 0.75, 0.75),              -- back
+        plane (0, 0, -1) (-170) (0.1, 0.1, 0.1),           -- front
+        plane (0, 1, 0) 0 (0.75, 0.75, 0.75),              -- floor
+        plane (0, -1, 0) (-80) (0.75, 0.75, 0.75),         -- ceiling
+        sphere (25, 13, 45) 13 (0.95, 0.95, 0.95) (0, 0, 0) (mirror := true),
+        sphere (76, 10, 42) 10 (0.25, 0.75, 0.3) (0, 0, 0),   -- green
+        sphere (88, 9, 90) 9 (0.8, 0.8, 0.8) (0, 0, 0),       -- white
+        sphere (12, 6, 88) 6 (0.85, 0.75, 0.2) (0, 0, 0),     -- yellow
+        sphere (52, 5, 40) 5 (0.55, 0.3, 0.75) (0, 0, 0),     -- purple
+        sphere (bx, by_, bz) 7 (0.9, 0.45, 0.1) (0, 0, 0)     -- orange, moving
+      ]
+    
+    /-- Hue `h ∈ [0,1)` to a saturated RGB triple (max channel 1). -/
+    def hueRGB (h : Float) : Float × Float × Float :=
+      let f (n : Float) : Float :=
+        let k := (n + h * 6) - 6 * Float.floor ((n + h * 6) / 6)
+        let v := 1 - max 0 (min 1 (min (k - 1) (4 - k)))
+        0.25 + 0.75 * v
+      (f 5, f 3, f 1)
+    
+    /-- The showcase room and objects under a ceiling grid of `n` small colored disk lights.
+    Total emitted power is held at roughly the 3-light showcase's, so variants differ only in how
+    the light is split (the many-lights test for ReSTIR, H36). -/
+    def manyLights (n : Nat) (t : Float := 0) : Scene :=
+      let n := max 1 n
+      let cols := min n 8
+      let rows := (n + cols - 1) / cols
+      let r : Float := 3
+      let power : Float := 2400   -- ≈ Σ emit·r² of the showcase lights
+      let e := power / (n.toFloat * r * r)
+      let lights := (List.range n).map fun i =>
+        let col := i % cols
+        let row := i / cols
+        let x := 12 + 76 * col.toFloat / (max 1 (cols - 1)).toFloat
+        let z := 25 + 115 * row.toFloat / (max 1 (rows - 1)).toFloat
+        let (cr, cg, cb) := hueRGB (i.toFloat / n.toFloat)
+        disk (x, 79.95, z) (0, -1, 0) r (e * cr, e * cg, e * cb)
+      let orbit := 0.6 * t
+      let bx := 50 + 20 * Float.cos orbit
+      let bz := 82 + 20 * Float.sin orbit
+      let by_ := 7 + 9 * Float.abs (Float.sin (2.2 * t))
+      Scene.ofRows (lights ++ [
+        plane (1, 0, 0) 0 (0.75, 0.75, 0.75),
+        plane (-1, 0, 0) (-100) (0.75, 0.75, 0.75),
+        plane (0, 0, 1) 0 (0.75, 0.75, 0.75),
+        plane (0, 0, -1) (-170) (0.1, 0.1, 0.1),
+        plane (0, 1, 0) 0 (0.75, 0.75, 0.75),
+        plane (0, -1, 0) (-80) (0.75, 0.75, 0.75),
+        sphere (25, 13, 45) 13 (0.95, 0.95, 0.95) (0, 0, 0) (mirror := true),
+        sphere (76, 10, 42) 10 (0.8, 0.8, 0.8) (0, 0, 0),
+        sphere (88, 9, 90) 9 (0.8, 0.8, 0.8) (0, 0, 0),
+        sphere (12, 6, 88) 6 (0.8, 0.8, 0.8) (0, 0, 0),
+        sphere (52, 5, 40) 5 (0.8, 0.8, 0.8) (0, 0, 0),
+        sphere (bx, by_, bz) 7 (0.9, 0.45, 0.1) (0, 0, 0)
+      ])
+    
+    /-- Scenes by name (CLI `--scene`): `cornell`, `showcase`, or `lights<N>` (e.g. `lights32`). -/
+    def sceneNamed (name : String) (t : Float := 0) : Scene :=
+      if name == "cornell" then cornell
+      else if name.startsWith "lights" then manyLights ((name.drop 6).toNat?.getD 32) t
+      else showcase t
+    
+    /-- Scene delta for dependency tracking: the old and new bounds (`cx cy cz r`) of every
+    sphere whose center or radius changed between `prev` and `cur` (same primitive order). -/
+    def movingBounds (prev cur : Scene) : FloatArray := Id.run do
+      let mut out := FloatArray.empty
+      for k in [0:min prev.count cur.count] do
+        let pk := prev.data[k * stride]!
+        if pk == 0 then
+          let changed := [2, 4, 5, 6].any fun j => prev.data[k * stride + j]! != cur.data[k * stride + j]!
+          if changed then
+            for sc in [prev, cur] do
+              out := out.push sc.data[k * stride + 4]! |>.push sc.data[k * stride + 5]!
+                |>.push sc.data[k * stride + 6]! |>.push sc.data[k * stride + 2]!
+      return out
+    
+    /-! ## Camera -/
+    
+    structure Camera where
+      px : Float := 50
+      py : Float := 40
+      pz : Float := 160
+      yaw : Float := 0       -- radians, 0 looks down -z
+      pitch : Float := 0
+      tanHalf : Float := 0.6
+    
+    /-- Flatten to `[pos, forward, right, up, tanHalf, aspect, 0, 0]` (16 floats). -/
+    def Camera.toBuffer (c : Camera) (aspect : Float) : FloatArray :=
+      let fx := Float.cos c.pitch * Float.sin c.yaw
+      let fy := Float.sin c.pitch
+      let fz := -(Float.cos c.pitch * Float.cos c.yaw)
+      -- right = normalize(forward × worldUp)
+      let rx := -fz
+      let rz := fx
+      let rl := Float.sqrt (rx * rx + rz * rz)
+      let rx := rx / rl
+      let rz := rz / rl
+      -- up = right × forward
+      let ux := -rz * fy
+      let uy := rz * fx - rx * fz
+      let uz := rx * fy
+      FloatArray.mk #[c.px, c.py, c.pz, fx, fy, fz, rx, 0, rz, ux, uy, uz, c.tanHalf, aspect, 0, 0]
+    
+    /-! ## RNG: PCG hash, identical bit-for-bit on CPU and GPU (uint32 wraparound). -/
+    
+    @[inline] def pcg (s : UInt32) : UInt32 :=
+      let st := s * 747796405 + 2891336453
+      let w := ((st >>> ((st >>> 28) + 4)) ^^^ st) * 277803737
+      (w >>> 22) ^^^ w
+    
+    /-- `2⁻²⁴`. Float literals are top-level constants so they are computed once:
+    inside recursive functions Lean would otherwise rebuild them (bignum math) on every call. -/
+    def inv2pow24 : Float := 1.0 / 16777216.0
+    
+    /-- Uniform in [0,1) from the top 24 bits: exact in float32 as well, so every backend
+    draws identical values and the C/Metal float32 version can never round up to 1.0
+    (the old `x · 2⁻³²` form did for 128 inputs; RESEARCH.md P5/H17). -/
+    @[inline] def toUnit (x : UInt32) : Float := (x >>> 8).toFloat * inv2pow24
+    
+    end PathTracer
+    import PathTracer.Scene
+    import PathTracer.Transport
+    
+    /-!
+    # Fast pure-Lean CPU kernel
+    
+    Written for Lean's compiler:
+    * The hot path is self tail-recursive functions whose arguments are unboxed
+      `Float`s, so each one compiles to a C loop over `double`s. No `V3` structures
+      are allocated per operation.
+    * `closest` returns only an index (a scalar). The caller recomputes `t` instead of
+      building an `(t, idx)` pair.
+    * Scene loads go through `Scene.get`, which is proven in bounds (no checks).
+    * The image accumulator is a uniquely referenced `FloatArray`, updated in place.
+    * All recursion is structural or has a `termination_by`, so everything is total.
+    -/
+    
+    namespace PathTracer.Fast
+    
+    def inf : Float := 1e30
+    def eps : Float := 1e-4
+    def tiny : Float := 1e-9
+    def offset : Float := 1e-3
+    def tenth : Float := 0.1
+    def twoPi : Float := 6.283185307179586
+    def pi : Float := 3.141592653589793
+    def one : Float := 1.0
+    def two : Float := 2.0
+    
+    /-- Ray-primitive distance, or 0 for a miss. -/
+    @[inline] def isect (s : Scene) (k : Fin s.count) (ox oy oz dx dy dz : Float) : Float :=
+      let kind := s.get k 0
+      if kind == 0 then
+        let ocx := ox - s.get k 4
+        let ocy := oy - s.get k 5
+        let ocz := oz - s.get k 6
+        let r := s.get k 2
+        let b := ocx * dx + ocy * dy + ocz * dz
+        let disc := b * b - (ocx * ocx + ocy * ocy + ocz * ocz - r * r)
+        if disc < 0 then 0 else
+        let sq := Float.sqrt disc
+        let t := -b - sq
+        if t > eps then t else
+        let t := -b + sq
+        if t > eps then t else 0
+      else
+        let nx := s.get k 8
+        let ny := s.get k 9
+        let nz := s.get k 10
+        let denom := nx * dx + ny * dy + nz * dz
+        if Float.abs denom < tiny then 0 else
+        let d := if kind == 1 then s.get k 3
+                 else nx * s.get k 4 + ny * s.get k 5 + nz * s.get k 6
+        let t := (d - (nx * ox + ny * oy + nz * oz)) / denom
+        if t ≤ eps then 0 else
+        if kind == 1 then t else
+        let qx := ox + t * dx - s.get k 4
+        let qy := oy + t * dy - s.get k 5
+        let qz := oz + t * dz - s.get k 6
+        let r := s.get k 2
+        if qx * qx + qy * qy + qz * qz < r * r then t else 0
+    
+    /-- Index of the closest hit, or `s.count` for none. -/
+    def closest (s : Scene) (ox oy oz dx dy dz : Float) : Nat :=
+      go 0 inf s.count
+    where
+      go (k : Nat) (best : Float) (bestK : Nat) : Nat :=
+        if h : k < s.count then
+          let t := isect s ⟨k, h⟩ ox oy oz dx dy dz
+          if t > 0 && t < best then go (k + 1) t k else go (k + 1) best bestK
+        else bestK
+      termination_by s.count - k
+    
+    /-- Add a finished path's radiance into the image. `i` is a `USize` so the
+    per-sample index math (`+1/+2/+3`) is machine-word arithmetic; the `.toNat`
+    conversions happen only at the array boundary, where access was already
+    runtime-checked (`!`/`set!`). -/
+    @[inline] def finish (img : FloatArray) (i : USize) (lr lg lb : Float) : FloatArray :=
+      -- read everything first so `img` stays uniquely referenced and the sets happen in place
+      let r := img[i.toNat]!
+      let g := img[(i + 1).toNat]!
+      let b := img[(i + 2).toNat]!
+      img |>.set! i.toNat (r + lr) |>.set! (i + 1).toNat (g + lg) |>.set! (i + 2).toNat (b + lb)
+    
+    /-- Number of lights: scenes list their emitters (disks) first, so this is the length of
+    the emissive prefix. NEE picks one of them uniformly; `0` disables NEE. -/
+    def countLights (s : Scene) : Nat := go 0
+    where
+      go (k : Nat) : Nat :=
+        if h : k < s.count then
+          if s.get ⟨k, h⟩ 16 != 0 || s.get ⟨k, h⟩ 17 != 0 || s.get ⟨k, h⟩ 18 != 0 then go (k + 1)
+          else k
+        else s.count
+      termination_by s.count - k
+    
+    /-- Next-event estimation weight: sample the disk light `li` explicitly from the
+    offset origin (`b1`, `b2` feed the light UV) and return the scalar weight
+    `cs·cl·pir2/(π·d²)` when the shadow ray is clear, else `0`. `pir2 = πR²` is the
+    reciprocal of the uniform-point pdf.
+    
+    ✓ • 0ms
+
+## Assistant
+
+Yes. The current tracer uses geometric rays, so it can represent specular reflections and simple lens or mirror geometry, but it does not simulate wave interference or real diffraction. A diffraction grating would need an approximate direction-changing model; a physically accurate holographic waveguide needs wave optics.
+
+I found the shared scene format and CPU/C/Metal tracing paths in `lean-pathtracer`. Adding optics only to one backend would make results differ, so I’d first add a separate optics scene and tracing variant that all backends can support consistently. That could model a laser source, curved mirrors, a thin-lens approximation, and a grating with a simplified diffraction model.
+
+I haven’t changed the code yet. Is that the direction you want?
+
+## User
+
+im thinking of different use cases we can apply like simulating laser optics stacks or euv machinery . can we do all of them
+
+## Assistant
+
+I’ll survey the tracer’s scene format and all three backends, then build toward a reusable optics mode with shared optical elements and a first laser optics stack scene. EUV will need explicit wavelength and coating approximations; ordinary path tracing won’t capture full wave or plasma physics.
+
+## Activity
+
+    $ rg -n "mat ==|get k 1|kind ==|sceneNamed|--scene|shot" lean-pathtracer
+    lean-pathtracer/hypotheses/INTEGRATION.md:5:briefs: `wX/TASK.md`). Each copy is its own git repo whose first commit, "baseline snapshot", equals
+    lean-pathtracer/reports/2026-11-29-w1-lean-perf.md:46:correctness used Lean-vs-C screenshots per the task fallback.
+    lean-pathtracer/reports/2026-11-29-w1-lean-perf.md:51:  `cmp shot_lean_new.ppm shot_lean_base.ppm` → identical (nee-only stage too);
+    lean-pathtracer/NEE_DESIGN.md:64:- `lake build` green; `bench … 320 180 1 S c/lean` screenshots render.
+    lean-pathtracer/native/native.m:46:// Input snapshot as a FloatArray:
+    lean-pathtracer/README.md:77:Defaults: `640 360`, `3` s per backend, `256` spp screenshots, `16` Lean bands.
+    lean-pathtracer/README.md:81:a constant). When `spp > 0` it also writes converged screenshots
+    lean-pathtracer/README.md:82:(`shot_metal.ppm`, `shot_c.ppm`, `shot_lean.ppm`; Metal only when available).
+    lean-pathtracer/README.md:105:# ... writes shot_c.ppm shot_lean.ppm (4 spp)
+    lean-pathtracer/README.md:108:Screenshot files (`shot_*.ppm`, `*.png`) are gitignored.
+    lean-pathtracer/README.md:200:- Loop-restructuring byte identity (SPEC H2): old vs new Lean loop screenshots
+    lean-pathtracer/README.md:201:  are byte-identical (`cmp shot_lean.ppm`).
+    lean-pathtracer/reports/2026-11-29-w3-phase0.md:15:2. **`.gitignore` — added `shot_*.ppm`, `*.png`, `pathtracerstart.txt`.**
+    lean-pathtracer/reports/2026-11-29-w3-phase0.md:16:   - Final file: `.lake/`, `shot_*.ppm`, `*.ppm`, `*.png`, `pathtracerstart.txt`.
+    lean-pathtracer/reports/2026-11-29-w3-phase0.md:17:     (`*.ppm` already covered `shot_*.ppm`, but the explicit line is now present as requested.)
+    lean-pathtracer/reports/2026-11-29-w3-phase0.md:54:- `.lake/build/bin/pathtracer bench 320 180 1 4 lean` — exit 0, wrote `shot_c.ppm shot_lean.ppm`; removed after.
+    lean-pathtracer/reports/2026-11-29-w3-phase0.md:74:    pathtracer bench [W H] [secs] [spp] [bands]  headless benchmark (+ screenshots at spp; Lean bands, default 16)
+    lean-pathtracer/reports/2026-11-29-w3-phase0.md:111:  wrote shot_c.ppm shot_lean.ppm (4 spp)
+    lean-pathtracer/reports/2026-11-29-w3-phase0.md:149:- ROADMAP Phase 0 mentions unstaging stray `../shot_*.ppm` at the agent-lab root and
+    lean-pathtracer/reports/2026-11-29-w3-phase0.md:150:  committing uncommitted work: the repo here was clean (`d157552 baseline snapshot`,
+    lean-pathtracer/ROADMAP.md:26:      raise fixes, `Transport.lean`, `check`. Unstage the stray `../shot_*.ppm`
+    lean-pathtracer/ROADMAP.md:28:- [ ] Add `shot_*.ppm`, `*.png` and `pathtracerstart.txt` to `.gitignore`.
+    lean-pathtracer/PathTracer/Scene.lean:165:/-- Scenes by name (CLI `--scene`): `cornell`, `showcase`, or `lights<N>` (e.g. `lights32`). -/
+    lean-pathtracer/PathTracer/Scene.lean:166:def sceneNamed (name : String) (t : Float := 0) : Scene :=
+    lean-pathtracer/SPEC.md:36:  screenshots are byte-identical (`cmp shot_lean.ppm`, §18 H2).
+    lean-pathtracer/SPEC.md:145:- **Leakage:** `poll` input snapshot is fixed-size; no secret state. Trivial.
+    lean-pathtracer/SPEC.md:215:| H2 | Loop restructuring preserves behavior exactly | `bench 320 180 1 16 lean` both versions; `cmp shot_lean.ppm` | CONFIRMED (byte-identical) |
+    lean-pathtracer/SPEC.md:220:| H7 | `foldl ++` concat costs a frame pass | copySlice into one preallocated buffer; `cmp` screenshots | CONFIRMED identical output; 64-band case 2.4 → 3.4 Msamples/s (same-day, confounded by cooling — treat as small-positive/no-harm) |
+    lean-pathtracer/SPEC.md:237:  boundary: change them and screenshots *must* change.
+    lean-pathtracer/SPEC.md:279:  (H2) + cross-backend screenshots (H4, open). The original `Render.lean`
+    lean-pathtracer/SPEC.md:337:  one orbiting and bouncing (a Lean function of time). `--scene cornell` keeps the original.
+    lean-pathtracer/SPEC.md:348:- **GPU watchdog**: a single 2048-spp dispatch at 960×540 left black tiles; `shot` renders in
+    lean-pathtracer/SPEC.md:367:New: `Scene.manyLights n` / `--scene lights<N>`; Metal uniforms gained `ris`, `spatial`, `flags`;
+    lean-pathtracer/PathTracer/App.lean:101:  let mut s := sceneNamed sceneName 0
+    lean-pathtracer/PathTracer/App.lean:163:      s := sceneNamed sceneName animT
+    lean-pathtracer/PathTracer/App.lean:306:    -- converged screenshots from each backend, to check they agree
+    lean-pathtracer/PathTracer/App.lean:309:      writePPM "shot_metal.ppm" w h (← readRGBA 1)
+    lean-pathtracer/PathTracer/App.lean:311:    writePPM "shot_c.ppm" w h (← readRGBA 2)
+    lean-pathtracer/PathTracer/App.lean:313:    writePPM "shot_lean.ppm" w h img
+    lean-pathtracer/PathTracer/App.lean:314:    IO.println s!"wrote {(if hasMetal then "shot_metal.ppm " else "")}shot_c.ppm shot_lean.ppm ({screens} spp)"
+    lean-pathtracer/PathTracer/App.lean:364:    let s := sceneNamed sceneName 0.7
+    lean-pathtracer/PathTracer/App.lean:478:/-- Offline Metal screenshot of a scene at time `t` (default camera). -/
+    lean-pathtracer/PathTracer/App.lean:479:def shot (sceneName : String) (t : Float) (w h spp : Nat) (out : String) : IO Unit := do
+    lean-pathtracer/PathTracer/App.lean:480:  let s := sceneNamed sceneName t
+    lean-pathtracer/PathTracer/App.lean:563:  let s0 := sceneNamed "showcase" 0.7
+    lean-pathtracer/PathTracer/App.lean:569:    let s := sceneNamed sceneName 0.7
+    lean-pathtracer/PathTracer/Host.lean:43:/-- The 10-float input snapshot, mirroring `FFI.poll`'s layout. -/
+    lean-pathtracer/PathTracer/Host.lean:75:/-- Present one RGBA frame; the host replies with the next input snapshot. -/
+    lean-pathtracer/PathTracer/Host.lean:105:crosses the pipe; the host replies with the next input snapshot. -/
+    lean-pathtracer/Main.lean:6:  pathtracer [view] [W H] [scale] [--frames N] [--scene cornell|showcase]  real-time viewer (default showcase, animated; P pauses)
+    lean-pathtracer/Main.lean:7:  pathtracer bench [W H] [secs] [spp] [bands]  headless benchmark (+ screenshots at spp; Lean bands, default 16)
+    lean-pathtracer/Main.lean:10:  pathtracer shot [scene] [W H SPP T10] [out.ppm]  offline Metal screenshot (T10 = time × 10)
+    lean-pathtracer/Main.lean:37:  | some "shot" =>
+    lean-pathtracer/Main.lean:39:    let out := (args.find? (·.endsWith ".ppm")).getD "shot.ppm"
+    lean-pathtracer/Main.lean:40:    App.shot sceneName ((nums[3]?.getD 0).toFloat / 10) (nums[0]?.getD 960) (nums[1]?.getD 540) (nums[2]?.getD 1024) out
+    lean-pathtracer/Main.lean:51:    let sceneName := match args.dropWhile (· != "--scene") with
+    lean-pathtracer/PathTracer/FFI.lean:37:/-- Copy the last rendered RGBA frame back (for screenshots and tests). backend: 1 metal, 2 C. -/
+    lean-pathtracer/PathTracer/Fast.lean:33:  if kind == 0 then
+    lean-pathtracer/PathTracer/Fast.lean:49:    let nz := s.get k 10
+    lean-pathtracer/PathTracer/Fast.lean:52:    let d := if kind == 1 then s.get k 3
+    lean-pathtracer/PathTracer/Fast.lean:56:    if kind == 1 then t else
+    lean-pathtracer/PathTracer/Fast.lean:174:        else (s.get k 8, s.get k 9, s.get k 10)
+    lean-pathtracer/PathTracer/Fast.lean:179:      let lr := lr + (if spec || s.get k 1 == 1 then tr * s.get k 16 else 0)
+    lean-pathtracer/PathTracer/Fast.lean:180:      let lg := lg + (if spec || s.get k 1 == 1 then tg * s.get k 17 else 0)
+    lean-pathtracer/PathTracer/Fast.lean:181:      let lb := lb + (if spec || s.get k 1 == 1 then tb * s.get k 18 else 0)
+    lean-pathtracer/PathTracer/Fast.lean:182:      let tr := tr * s.get k 12
+    lean-pathtracer/PathTracer/Fast.lean:183:      let tg := tg * s.get k 13
+    lean-pathtracer/PathTracer/Fast.lean:184:      let tb := tb * s.get k 14
+    lean-pathtracer/PathTracer/Fast.lean:189:      if s.get k 1 == 1 then
+    lean-pathtracer/PathTracer/Fast.lean:208:            if s.get k 16 != 0 || s.get k 17 != 0 || s.get k 18 != 0 then 0
+    ✓ • 0ms
+
+## Activity
+
+    $ sed -n '155,215p' lean-pathtracer/PathTracer/Fast.lean; rg -n "mat == 1|mat == 0|m == 1|kind" lean-pathtracer/native/native.m lean-pathtracer/metal
+    never double-counted. -/
+    def radiance (s : Scene) (img : FloatArray) (i : USize) (rng : UInt32) (depth : Nat)
+        (nl : Nat) (spec : Bool)
+        (ox oy oz dx dy dz tr tg tb lr lg lb : Float) : FloatArray :=
+      match depth with
+      | 0 => finish img i lr lg lb
+      | depth + 1 =>
+        let k := closest s ox oy oz dx dy dz
+        if h : k < s.count then
+          let k : Fin s.count := ⟨k, h⟩
+          let t := isect s k ox oy oz dx dy dz
+          let px := ox + t * dx
+          let py := oy + t * dy
+          let pz := oz + t * dz
+          -- geometric normal
+          let (nx, ny, nz) :=
+            if s.get k 0 == 0 then
+              let ir := 1 / s.get k 2
+              ((px - s.get k 4) * ir, (py - s.get k 5) * ir, (pz - s.get k 6) * ir)
+            else (s.get k 8, s.get k 9, s.get k 10)
+          let flip := nx * dx + ny * dy + nz * dz > 0
+          let nx := if flip then -nx else nx
+          let ny := if flip then -ny else ny
+          let nz := if flip then -nz else nz
+          let lr := lr + (if spec || s.get k 1 == 1 then tr * s.get k 16 else 0)
+          let lg := lg + (if spec || s.get k 1 == 1 then tg * s.get k 17 else 0)
+          let lb := lb + (if spec || s.get k 1 == 1 then tb * s.get k 18 else 0)
+          let tr := tr * s.get k 12
+          let tg := tg * s.get k 13
+          let tb := tb * s.get k 14
+          if tr + tg + tb == 0 then finish img i lr lg lb else
+          let ox := px + nx * offset
+          let oy := py + ny * offset
+          let oz := pz + nz * offset
+          if s.get k 1 == 1 then
+            let dn := 2 * (dx * nx + dy * ny + dz * nz)
+            radiance s img i rng depth nl (Transport.countNextHit (decide (0 < nl)) .mirror) ox oy oz (dx - dn * nx) (dy - dn * ny) (dz - dn * nz)
+              tr tg tb lr lg lb
+          else
+            -- cosine-weighted hemisphere around n
+            let r1 := pcg rng
+            let r2 := pcg r1
+            let b1 := pcg r2
+            let b2 := pcg b1
+            let b3 := pcg b2
+            -- pick one of the `nl` lights uniformly (weight × nl); clamp guards float rounding
+            let li := min (toUnit b3 * nl.toFloat).toUInt32.toNat (nl - 1)
+            -- explicit light sample; lockstep RNG in every backend (see NEE_DESIGN.md).
+            -- single-`Float` steps only: `neeWeight` returns the scalar weight (no
+            -- tuple allocation in the bounce loop) and each channel folds
+            -- `T · emit · g` separately.
+            let g : Float :=
+              if h : 0 < nl ∧ li < s.count then
+                if s.get k 16 != 0 || s.get k 17 != 0 || s.get k 18 != 0 then 0
+                else neeWeight s ⟨li, h.2⟩ ox oy oz nx ny nz b1 b2 * nl.toFloat
+              else 0
+            let er : Float := if h : li < s.count then s.get ⟨li, h⟩ 16 else 0
+            let eg : Float := if h : li < s.count then s.get ⟨li, h⟩ 17 else 0
+            let eb : Float := if h : li < s.count then s.get ⟨li, h⟩ 18 else 0
+            let lr := lr + tr * er * g
+            let lg := lg + tg * eg * g
+    rg: lean-pathtracer/metal: No such file or directory (os error 2)
+    ✗ (2) • 0ms
+
+## Assistant
+
+Yes, we can support several optics use cases, but they’ll need different levels of modeling. Laser optics stacks, mirrors, lenses, beam splitters, and approximate gratings fit a geometric ray tracer well. EUV machinery can use ray tracing with wavelength dependent mirror reflectivity and absorption approximations. Full holographic waveguide diffraction, interference, and EUV plasma or multilayer physics need a wave optics or specialized simulation model.
+
+I’ve located the shared scene format, but the tracer currently assumes just diffuse and mirror materials. That assumption is also implemented in its C and Metal backends, so adding new optical behavior means keeping all three consistent. I haven’t changed code yet.
+
+A sensible first version would add a selectable optics mode with optical primitives and a few example setups: a laser and mirror stack, a beam splitter/grating demo, and an EUV-style reflective path with configurable losses. We can then extend the shared model as needed.
+
+## User
+
+lets look for resesearch papers related to simulating optics or like meta published waveguide simulations for example and find related work we may be able to learn from for our formal lean verifications. proceed with improvements to path tracer
+
+## Activity
+
+    Searched the web for Meta waveguide simulation holographic waveguide optics paper diffraction grating ray tracing, formal verification optics ray tracing Lean theorem prover geometric optics paper, EUV lithography optical simulation ray tracing multilayer mirror paper
+
+## Assistant
+
+The research points to a useful boundary: waveguide papers often combine ray propagation and total internal reflection with grating diffraction, while coherent holography requires wave optics. EUV papers similarly distinguish geometric transport from multilayer and diffraction effects. I’ll make the tracer’s geometric optics assumptions explicit and add a documented, verifiable optics transport core that can later support richer models.
+
+## Activity
+
+    $ cat lean-pathtracer/PathTracer/Transport.lean; cat lean-pathtracer/lean-toolchain; cat lean-pathtracer/lakefile.toml
+    /-!
+    # Light-counting contract for next-event estimation (NEE)
+    
+    With NEE, light reaching a path can be counted two ways:
+    * **NEE**: at a vertex we connect a shadow ray straight to the light, or
+    * **BSDF hit**: the next bounce happens to land on the light.
+    
+    The estimator is unbiased only if every vertex's direct connection to the light is
+    counted **exactly once**. NEE can only sample through diffuse vertices (a perfect
+    mirror has a delta BSDF, so a random light point is never along the reflection).
+    So the BSDF hit must count precisely when the previous vertex could *not* do NEE.
+    
+    The kernels carry this as the `spec` flag: "count emission on the next hit". This
+    file states that transition function and proves the exactly-once law. `Fast.lean`
+    calls `countNextHit` directly, so the proven function is the one that runs. The C and
+    Metal kernels mirror it by hand and are checked by `pathtracer check` (SPEC §18, H9).
+    -/
+    
+    namespace PathTracer.Transport
+    
+    /-- The kind of vertex a ray leaves from. -/
+    inductive Vertex | camera | diffuse | mirror
+    deriving DecidableEq, Repr
+    
+    /-- Does NEE sample the light from this vertex? `nee` is the renderer mode: with NEE
+    disabled (`--no-nee`, or a scene without a light) nothing is sampled explicitly. -/
+    def neeAt (nee : Bool) : Vertex → Bool
+      | .diffuse => nee
+      | _ => false
+    
+    /-- Should emission on the *next* BSDF hit be counted? (the kernels' `spec` flag) -/
+    def countNextHit (nee : Bool) : Vertex → Bool
+      | .diffuse => !nee
+      | .camera | .mirror => true
+    
+    /-- Exactly-once: in either mode, from every vertex, the light connection is counted by
+    exactly one estimator. Checked by `decide` over all modes and vertex kinds. -/
+    theorem exactly_once (nee : Bool) (v : Vertex) :
+        (countNextHit nee v).toNat + (neeAt nee v).toNat = 1 := by
+      cases nee <;> cases v <;> decide
+    
+    /-! ## Minimized counterexample: the bug found in the C and Metal kernels (2026-11-29)
+    
+    Those kernels left `spec` unchanged at a mirror, so after a diffuse bounce it stayed
+    false. Here the flag also depends on the previous value. -/
+    
+    def buggyCountNextHit (prev : Bool) : Vertex → Bool
+      | .diffuse => false
+      | .camera => true
+      | .mirror => prev   -- bug: should be `true`
+    
+    /-- The smallest violating path, camera → diffuse → mirror → light: the light seen in
+    the mirror from a diffuse surface is counted **zero** times, which biases the image (the
+    mirror ball's caustic disappears). -/
+    theorem buggy_drops_light :
+        (buggyCountNextHit (countNextHit true .diffuse) .mirror).toNat + (neeAt true .mirror).toNat = 0 := by
+      decide
+    
+    end PathTracer.Transport
+    leanprover/lean4:v4.36.0
+    cat: lean-pathtracer/lakefile.toml: No such file or directory
+    ✗ (1) • 0ms
+
+## Activity
+
+    $ ls lean-pathtracer/PathTracer; head -80 lean-pathtracer/PathTracer/Verified.lean; ls lean-pathtracer | head
+    App.lean
+    FFI.lean
+    Fast.lean
+    Host.lean
+    Render.lean
+    Scene.lean
+    Transport.lean
+    Verified.lean
+    /-!
+    # Verified optimizations
+    
+    The renderer is written against simple, obviously-correct *specifications*.
+    Here we give fast implementations and **prove** they agree with the specs.
+    `@[csimp]` then tells the compiler to substitute the fast version everywhere
+    the spec is used, so the proof is what licenses the optimization.
+    -/
+    
+    namespace PathTracer
+    
+    universe u
+    
+    /-- Spec: fold `op` over `0, 1, …, n-1`. Clear, but allocates a list. -/
+    def accumSpec {β : Type u} (op : β → Nat → β) (init : β) (n : Nat) : β :=
+      (List.range n).foldl op init
+    
+    /-- Optimized: tail-recursive counter loop, compiles to a C `while`, no allocation. -/
+    def accumLoop {β : Type u} (op : β → Nat → β) (init : β) (n : Nat) : β :=
+      go 0 init
+    where
+      go (i : Nat) (acc : β) : β :=
+        if i < n then go (i + 1) (op acc i) else acc
+      termination_by n - i
+    
+    theorem accumLoop.go_eq {β : Type u} (op : β → Nat → β) (n : Nat) :
+        ∀ (k i : Nat) (acc : β), n - i = k →
+          accumLoop.go op n i acc = (List.range' i k).foldl op acc := by
+      intro k
+      induction k with
+      | zero =>
+        intro i acc hk
+        rw [accumLoop.go]
+        simp [show ¬ i < n by omega]
+      | succ k ih =>
+        intro i acc hk
+        rw [accumLoop.go]
+        simp only [show i < n by omega, ↓reduceIte]
+        rw [ih (i + 1) (op acc i) (by omega)]
+        simp [List.range'_succ]
+    
+    /-- The optimization is semantics-preserving, for *any* `op` (including Float math). -/
+    @[csimp] theorem accumSpec_eq_accumLoop : @accumSpec = @accumLoop := by
+      funext β op init n
+      simp [accumSpec, accumLoop, accumLoop.go_eq op n n 0 init (by omega),
+        List.range_eq_range']
+    
+    end PathTracer
+    Main.lean
+    NEE_DESIGN.md
+    NEXTGEN.md
+    PathTracer
+    README.md
+    RESEARCH.md
+    ROADMAP.md
+    SPEC.md
+    hypotheses
+    lake-manifest.json
+    ✓ • 0ms
+
+## Activity
+
+    file changes: Completed · 1 changes
+    Add: /Users/jv/projects/agent-lab/lean-pathtracer/PathTracer/Optics.lean
+    /-!
+    # Geometric optics contracts
+    
+    Small verified building blocks for the optics scenes. These describe geometrical
+    ray transport and power accounting; they do not claim to solve Maxwell's equations.
+    Waveguide grating orders and EUV multilayer response can be layered on this contract.
+    -/
+    
+    namespace PathTracer.Optics
+    
+    /-- A normalized direction in a local orthonormal frame. -/
+    structure Direction where
+      x : Float
+      y : Float
+      z : Float
+    deriving Repr
+    
+    /-- Specular reflection preserves unit length and reverses the normal component.
+    The caller supplies a unit normal; the identity is stated algebraically so it is
+    independent of floating point rounding in a backend. -/
+    def reflect (d n : Direction) : Direction :=
+      let q := 2 * (d.x*n.x + d.y*n.y + d.z*n.z)
+      ⟨d.x-q*n.x, d.y-q*n.y, d.z-q*n.z⟩
+    
+    /-- Ideal thin-grating scalar equation in direction-cosine form:
+    `sin(out) = sin(in) + order * wavelength / period`.
+    Returns none when that order is evanescent. Units of wavelength and period
+    must match. -/
+    def gratingSine (sinIn wavelength period : Float) (order : Int) : Option Float :=
+      if period <= 0 then none else
+      let out := sinIn + order.toFloat * wavelength / period
+      if out < -1 || out > 1 then none else some out
+    
+    /-- Passive optical elements cannot increase ray power. -/
+    def attenuate (power reflectance : Float) : Float :=
+      power * max 0 (min 1 reflectance)
+    
+    theorem attenuation_nonnegative (p r : Float) (hp : 0 <= p) :
+        0 <= attenuate p r := by
+      unfold attenuate
+      have h : 0 <= max 0 (min 1 r) := le_max_left _ _
+      exact mul_nonneg hp h
+    
+    end PathTracer.Optics
+
+## User
+
+like can we se tup the scene with the optical primitives
+
+## Assistant
+
+Yes. I’ve started setting up verified optical primitives in [Optics.lean](/Users/jv/projects/agent-lab/lean-pathtracer/PathTracer/Optics.lean), including specular reflection, a grating order equation, and passive power attenuation. They’re building blocks, though—not yet connected to scene geometry or the renderer.
+
+I haven’t finished the scene setup. The current scene format only supports spheres, planes, and disks, and the rendering backends only know diffuse and mirror materials. Adding usable optical primitives means extending those shared formats and backends together. I’ll continue with that next, starting with an optics scene that includes a laser source, curved mirror, lens, and grating.
+
+## User
+
+can we run that scene
+
+## Assistant
+
+I’ll wire the optics scene into the existing renderer and CLI, then render it so we can inspect the result. I’ll keep the first pass within the tracer’s current geometric model and label the grating as an approximation.
+
+## Activity
+
+    $ rg -n "Usage:|shot|sceneName|lean_exe" lean-pathtracer/Main.lean lean-pathtracer/lakefile.lean; head -80 lean-pathtracer/Main.lean; sed -n '1,60p' lean-pathtracer/lakefile.lean; sed -n '1,45p' lean-pathtracer/PathTracer/Scene.lean
+    lean-pathtracer/lakefile.lean:62:lean_exe pathtracer where
+    lean-pathtracer/Main.lean:7:  pathtracer bench [W H] [secs] [spp] [bands]  headless benchmark (+ screenshots at spp; Lean bands, default 16)
+    lean-pathtracer/Main.lean:10:  pathtracer shot [scene] [W H SPP T10] [out.ppm]  offline Metal screenshot (T10 = time × 10)
+    lean-pathtracer/Main.lean:37:  | some "shot" =>
+    lean-pathtracer/Main.lean:38:    let sceneName := (args.drop 1).head?.getD "showcase"
+    lean-pathtracer/Main.lean:39:    let out := (args.find? (·.endsWith ".ppm")).getD "shot.ppm"
+    lean-pathtracer/Main.lean:40:    App.shot sceneName ((nums[3]?.getD 0).toFloat / 10) (nums[0]?.getD 960) (nums[1]?.getD 540) (nums[2]?.getD 1024) out
+    lean-pathtracer/Main.lean:51:    let sceneName := match args.dropWhile (· != "--scene") with
+    lean-pathtracer/Main.lean:54:    App.viewer (nums[0]?.getD 640) (nums[1]?.getD 360) (nums[2]?.getD 2) frames sceneName
+    import PathTracer.App
+    
+    open PathTracer
+    
+    def usage : String := "usage:
+      pathtracer [view] [W H] [scale] [--frames N] [--scene cornell|showcase]  real-time viewer (default showcase, animated; P pauses)
+      pathtracer bench [W H] [secs] [spp] [bands]  headless benchmark (+ screenshots at spp; Lean bands, default 16)
+      pathtracer check [W H SPP] [--no-metal] [--no-nee]  assert Metal, C and Lean agree (tile means, tol 1.5); --no-metal: C vs Lean only
+      pathtracer quality [W H]            MSE vs spp, C/Lean x NEE on/off (CSV; equal-quality harness)
+      pathtracer shot [scene] [W H SPP T10] [out.ppm]  offline Metal screenshot (T10 = time × 10)
+      pathtracer temporal [W H]           viewer schedule replay: deterioration + trail tests (H38)
+      pathtracer restir [W H]             uniform NEE vs RIS as light count grows (H35/H36)
+      pathtracer noise [W H]              early-frame noise vs clamp and spp (viewer quality)
+      pathtracer render [W H SPP] [out.ppm]  original verified offline renderer"
+    
+    def main (args : List String) : IO Unit := do
+      let nums := args.filterMap String.toNat?
+      match args.head? with
+      | some "bench" =>
+        App.bench (nums[0]?.getD 640) (nums[1]?.getD 360) ((nums[2]?.getD 3).toFloat) (nums[3]?.getD 256)
+          (args.find? (· ∈ ["metal", "c", "lean"]))
+          (nums[4]?.getD 16)
+      | some "render" =>
+        let w := nums[0]?.getD 320
+        let h := nums[1]?.getD 240
+        let spp := nums[2]?.getD 64
+        let out := (args.find? (·.endsWith ".ppm")).getD "out.ppm"
+        let t0 ← IO.monoMsNow
+        IO.FS.writeBinFile out (toPPM (render w h spp))
+        IO.println s!"wrote {out} ({w}x{h} @ {spp} spp) in {(← IO.monoMsNow) - t0} ms"
+      | some "check" =>
+        let skipMetal := args.contains "--no-metal"
+        let code ← App.check (nums[0]?.getD 320) (nums[1]?.getD 180) (nums[2]?.getD 256) 1.5 skipMetal
+          (useNee := !args.contains "--no-nee")
+        if code != 0 then IO.Process.exit code.toUInt8
+      | some "quality" => App.quality (nums[0]?.getD 160) (nums[1]?.getD 90)
+      | some "shot" =>
+        let sceneName := (args.drop 1).head?.getD "showcase"
+        let out := (args.find? (·.endsWith ".ppm")).getD "shot.ppm"
+        App.shot sceneName ((nums[3]?.getD 0).toFloat / 10) (nums[0]?.getD 960) (nums[1]?.getD 540) (nums[2]?.getD 1024) out
+      | some "temporal" => App.temporal (nums[0]?.getD 640) (nums[1]?.getD 360)
+      | some "restir" => App.restir (nums[0]?.getD 640) (nums[1]?.getD 360)
+      | some "noise" => App.noise (nums[0]?.getD 640) (nums[1]?.getD 360)
+      | some "help" | some "--help" => IO.println usage
+      | _ =>
+        -- `--frames N`: scripted run that prints fps and a per-stage breakdown, then quits
+        let frames := match args.dropWhile (· != "--frames") with
+          | _ :: n :: _ => n.toNat?.getD 0
+          | _ => 0
+        let nums := (args.takeWhile (· != "--frames")).filterMap String.toNat?
+        let sceneName := match args.dropWhile (· != "--scene") with
+          | _ :: n :: _ => n
+          | _ => "showcase"
+        App.viewer (nums[0]?.getD 640) (nums[1]?.getD 360) (nums[2]?.getD 2) frames sceneName
+    import Lake
+    open Lake DSL System
+    
+    package pathtracer
+    
+    lean_lib PathTracer
+    
+    /-- macOS SDK path; queried from `xcrun` so it survives Xcode moves/updates. -/
+    def getMacSDK : IO String := do
+      try
+        let out ← IO.Process.output { cmd := "xcrun", args := #["--show-sdk-path"] }
+        let p := (out.stdout.splitOn "\n").head?.getD ""
+        if p.isEmpty then throw (IO.userError "empty")
+        return p
+      catch _ =>
+        return "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk"
+    
+    /-- SDK used for linking, resolved from `xcrun --show-sdk-path` at configuration time
+    (`run_io` runs the `IO` above while the lakefile is elaborated). Falls back to the
+    standard Xcode path when `xcrun` is unavailable, so `lake build` still works on
+    machines without Xcode; both standard locations stay on the link search path below. -/
+    def macSDK : String := run_io getMacSDK
+    
+    def cltSDK : String := "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk"
+    
+    
+    /-- Compile the SDL window helper (plain C, own main thread for SDL2/Cocoa). -/
+    def compileSdlHost (src metal out : String) : IO Unit := do
+      let args := #["-O2", src, metal, "-fobjc-arc", "-o", out, "-I/opt/homebrew/include/SDL2", "-D_THREAD_SAFE", "-L/opt/homebrew/lib", "-lSDL2", "-framework", "Cocoa", "-framework", "IOKit", "-framework", "CoreVideo", "-framework", "Metal", "-framework", "Foundation"]
+      let res ← IO.Process.output { cmd := "/usr/bin/clang", args := args }
+      if res.exitCode != 0 then
+        throw (IO.userError s!"sdl-host build failed:\n{res.stderr}")
+    
+    /-- Objective-C glue: SDL2 window, Metal host, C reference tracer. Built with Apple clang. -/
+    target native.o pkg : FilePath := do
+      let src ← inputTextFile <| pkg.dir / "native" / "native.m"
+      let _hostDep ← inputTextFile <| pkg.dir / "native" / "sdl_host.c"
+      let _metalDep ← inputTextFile <| pkg.dir / "native" / "metal_backend.m"
+      let _metalHdr ← inputTextFile <| pkg.dir / "native" / "metal_backend.h"
+      let leanInc := (← getLeanIncludeDir).toString
+      let sdk ← getMacSDK
+      -- SDL window helper: a plain C program whose main() runs on the true OS
+      -- main thread (SDL2/Cocoa requires it; Lean code runs on a worker thread).
+      -- Rebuilt whenever native.m or sdl_host.c changes.
+      let hostOut := pkg.buildDir / "bin" / "sdl-host"
+      IO.FS.createDirAll (pkg.buildDir / "bin")
+      compileSdlHost (pkg.dir / "native" / "sdl_host.c").toString
+        (pkg.dir / "native" / "metal_backend.m").toString hostOut.toString
+      -- Keep the SDK usable from both `-isysroot` and `-F.../Frameworks` lookups.
+      buildO (pkg.buildDir / "native" / "native.o") src
+        #["-I", leanInc, "-I/opt/homebrew/include/SDL2", "-D_THREAD_SAFE", "-isysroot", sdk]
+        #["-O3", "-fobjc-arc", "-ffast-math", "-mcpu=apple-m1"] "/usr/bin/clang"
+    
+    /-- The Metal backend, shared by the Lean FFI (`native.o`) and `sdl-host`. -/
+    target metal_backend.o pkg : FilePath := do
+      let src ← inputTextFile <| pkg.dir / "native" / "metal_backend.m"
+      let sdk ← getMacSDK
+      buildO (pkg.buildDir / "native" / "metal_backend.o") src
+        #["-isysroot", sdk] #["-O3", "-fobjc-arc", "-mcpu=apple-m1"] "/usr/bin/clang"
+    
+    /-!
+    # Scene, camera and RNG shared by every backend
+    
+    The scene is one flat `FloatArray` (20 floats per primitive). The Lean kernel reads
+    it directly, and the C and Metal backends receive the same buffer, so all three
+    render the same thing.
+    
+    `Scene` carries a proof that its buffer length is `count * stride`. Lookups
+    are therefore proven in bounds and compile to unchecked loads (see `Scene.get`).
+    -/
+    
+    namespace PathTracer
+    
+    /-- Floats per primitive:
+    `[kind, mat, radius, planeD, cx,cy,cz,_, nx,ny,nz,_, r,g,b,_, er,eg,eb,_]`.
+    kind: 0 sphere, 1 plane (n·p = planeD), 2 disk (center, normal, radius).
+    mat: 0 diffuse, 1 mirror. -/
+    abbrev stride : Nat := 20
+    
+    structure Scene where
+      data  : FloatArray
+      count : Nat
+      hsize : data.size = count * stride
+    
+    theorem Scene.idx_lt (s : Scene) (k : Fin s.count) (j : Fin stride) :
+        k.val * stride + j.val < s.data.size := by
+      have := k.isLt; have := j.isLt; rw [s.hsize]; simp only [stride] at *; omega
+    
+    /-- Field `j` of primitive `k`. Bounds-check free, justified by `idx_lt`.
+    
+    The index is computed with `USize` (machine-word mul/add, no `Nat` boxing
+    traffic) and read through the `USize` `GetElem` instance, which compiles to a
+    raw array load. The proof shows the wrapped index still lands in bounds:
+    `(k*20+j) % 2^bits \le k*20+j < size`, so no overflow assumption is needed. -/
+    @[inline] def Scene.get (s : Scene) (k : Fin s.count) (j : Fin stride) : Float :=
+      let idx : USize := k.val.toUSize * stride.toUSize + j.val.toUSize
+      s.data[idx]'(by
+        have h1 := s.idx_lt k j
+        have h2 : idx.toNat = (k.val * stride + j.val) % 2 ^ System.Platform.numBits := by
+          simp [idx, Nat.toUSize, USize.toNat_add, USize.toNat_mul, stride]
+        rw [h2]
+        exact Nat.lt_of_le_of_lt (Nat.mod_le _ _) h1)
+    
+    /-- A row emits light (nonzero emission channel). -/
+    def isEmitter (r : Vector Float stride) : Bool := r[16] != 0 || r[17] != 0 || r[18] != 0
+    ✓ • 0ms
+
+## Activity
+
+    file changes: Completed · 1 changes
+    Update { move_path: None }: /Users/jv/projects/agent-lab/lean-pathtracer/PathTracer/Scene.lean
+    @@ -164,2 +164,14 @@
+     
+    +/-- A compact geometric optics bench: collimated-looking laser emitter, curved
+    +mirror (sphere), a plano-convex lens represented by a clear dielectric proxy,
+    +and a grating represented as a specular steering surface. The current renderer
+    +does not refract or split rays; this scene is a layout/transport preview. -/
+    +def optics : Scene := Scene.ofRows [
+    +  disk (50, 40, 5) (0, 0, 1) 3 (45, 45, 45),
+    +  plane (0, 0, -1) (-150) (0.02, 0.02, 0.02),
+    +  sphere (50, 40, 95) 28 (0.98, 0.98, 0.98) (0, 0, 0) (mirror := true),
+    +  sphere (50, 40, 65) 13 (0.8, 0.9, 1.0) (0, 0, 0) (mirror := true),
+    +  plane (0, 0, -1) (-35) (0.9, 0.75, 0.2)
+    +]
+    +
+     /-- Scenes by name (CLI `--scene`): `cornell`, `showcase`, or `lights<N>` (e.g. `lights32`). -/
+    @@ -167,2 +179,3 @@
+       if name == "cornell" then cornell
+    +  else if name == "optics" then optics
+       else if name.startsWith "lights" then manyLights ((name.drop 6).toNat?.getD 32) t
+
+## Activity
+
+    $ lake build
+    ✔ [16/28] Built PathTracer.Scene (2.0s)
+    ✔ [21/31] Built PathTracer.Scene:c.o (2.9s)
+    ✔ [22/31] Built PathTracer.Fast (3.6s)
+    ✔ [25/31] Built PathTracer.App (2.7s)
+    ✔ [28/31] Built Main (752ms)
+    ✔ [31/31] Built pathtracer:exe (601ms)
+    Build completed successfully (31 jobs).
+    ✓ • 13.58s
+
+## Activity
+
+    $ lake exe pathtracer shot optics 640 360 64 0 optics.ppm
+    uncaught exception: no Metal device
+    ✗ (1) • 4.27s
+
+## Assistant
+
+I added an `optics` scene and confirmed the project builds. I tried to render it, but the `shot` command requires a Metal device, which isn’t available here, so I couldn’t produce an image.
+
+The scene is only a layout preview at this stage: the tracer treats the lens and grating surfaces as mirrors. It does not yet model refraction, diffraction, or split beams, so the rendered result would not be a physically faithful optics simulation.
+
+## User
+
+ok can we get a fork to make it closer to the faithful optics simulation
+
+## Assistant
+
+I’ll turn the current preview into a separate, selectable optics fork in the existing tracer: introduce wavelength and optical-element parameters in a shared optics scene model, plus a CPU render path so it can run without Metal. I’ll first inspect the Lean renderer and available commands so the fork remains runnable here.
+
+## Activity
+
+    $ sed -n '1,180p' lean-pathtracer/PathTracer/Render.lean; sed -n '1,100p' lean-pathtracer/README.md; sed -n '1,40p' lean-pathtracer/Main.lean
+    import PathTracer.Verified
+    
+    /-!
+    # A small Monte Carlo path tracer
+    
+    * `trace` recurses structurally on the bounce budget, so Lean checks it is total
+      (no `partial`, no `unsafe`).
+    * Images are `Vector`s indexed by `Fin`, so every pixel access is proven in
+      bounds at compile time: no runtime bounds checks, no panics.
+    * Sample accumulation is written with the spec `accumSpec`; the compiler swaps
+      in the proven-equal loop (see `Verified.lean`).
+    -/
+    
+    namespace PathTracer
+    
+    structure V3 where
+      x : Float
+      y : Float
+      z : Float
+    deriving Inhabited
+    
+    namespace V3
+    @[inline] def zero : V3 := ⟨0, 0, 0⟩
+    instance : Add V3 := ⟨fun a b => ⟨a.x + b.x, a.y + b.y, a.z + b.z⟩⟩
+    instance : Sub V3 := ⟨fun a b => ⟨a.x - b.x, a.y - b.y, a.z - b.z⟩⟩
+    instance : Mul V3 := ⟨fun a b => ⟨a.x * b.x, a.y * b.y, a.z * b.z⟩⟩
+    instance : HMul Float V3 V3 := ⟨fun s a => ⟨s * a.x, s * a.y, s * a.z⟩⟩
+    @[inline] def dot (a b : V3) : Float := a.x * b.x + a.y * b.y + a.z * b.z
+    @[inline] def cross (a b : V3) : V3 :=
+      ⟨a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x⟩
+    @[inline] def norm (a : V3) : V3 := (1 / Float.sqrt (dot a a)) * a
+    end V3
+    
+    /-- xorshift64 PRNG, state threaded purely. -/
+    structure Rng where
+      s : UInt64
+    
+    @[inline] def Rng.next (r : Rng) : Float × Rng :=
+      let x := r.s
+      let x := x ^^^ (x <<< 13)
+      let x := x ^^^ (x >>> 7)
+      let x := x ^^^ (x <<< 17)
+      ((x >>> 11).toFloat / 9007199254740992.0, ⟨x⟩)
+    
+    inductive Material where
+      | diffuse
+      | mirror
+    
+    structure Sphere where
+      center : V3
+      radius : Float
+      color  : V3
+      emit   : V3
+      mat    : Material
+    
+    /-- Cornell-style box built from huge spheres, an area light, two balls. -/
+    def scene : Array Sphere := #[
+      ⟨⟨-1e5, 40, 80⟩, 1e5, ⟨0.75, 0.25, 0.25⟩, .zero, .diffuse⟩,        -- left (red)
+      ⟨⟨1e5 + 100, 40, 80⟩, 1e5, ⟨0.25, 0.25, 0.75⟩, .zero, .diffuse⟩,   -- right (blue)
+      ⟨⟨50, 40, -1e5⟩, 1e5, ⟨0.75, 0.75, 0.75⟩, .zero, .diffuse⟩,        -- back
+      ⟨⟨50, 40, 1e5 + 170⟩, 1e5, .zero, .zero, .diffuse⟩,                -- front
+      ⟨⟨50, -1e5, 80⟩, 1e5, ⟨0.75, 0.75, 0.75⟩, .zero, .diffuse⟩,        -- floor
+      ⟨⟨50, 1e5 + 80, 80⟩, 1e5, ⟨0.75, 0.75, 0.75⟩, .zero, .diffuse⟩,    -- ceiling
+      ⟨⟨30, 16, 60⟩, 16, ⟨0.999, 0.999, 0.999⟩, .zero, .mirror⟩,         -- mirror ball
+      ⟨⟨72, 14, 95⟩, 14, ⟨0.75, 0.75, 0.75⟩, .zero, .diffuse⟩,           -- matte ball
+      ⟨⟨50, 680 - 0.3, 80⟩, 600, .zero, ⟨10, 10, 10⟩, .diffuse⟩           -- ceiling light (cap)
+    ]
+    
+    @[inline] def Sphere.intersect (s : Sphere) (o d : V3) : Float :=
+      let oc := o - s.center
+      let b := V3.dot oc d
+      let disc := b * b - (V3.dot oc oc - s.radius * s.radius)
+      if disc < 0 then 0 else
+      let sq := Float.sqrt disc
+      let eps := 1e-4
+      let t := -b - sq
+      if t > eps then t else
+      let t := -b + sq
+      if t > eps then t else 0
+    
+    def hit (o d : V3) : Option (Float × Sphere) :=
+      scene.foldl (init := none) fun best s =>
+        let t := s.intersect o d
+        if t == 0 then best else
+        match best with
+        | some (bt, _) => if t < bt then some (t, s) else best
+        | none => some (t, s)
+    
+    /-- Radiance along a ray. Structural recursion on `depth` ⇒ provably terminates. -/
+    def trace : (depth : Nat) → V3 → V3 → Rng → V3 × Rng
+      | 0, _, _, r => (.zero, r)
+      | depth + 1, o, d, r =>
+        match hit o d with
+        | none => (.zero, r)
+        | some (t, s) =>
+          let p := o + t * d
+          let n := V3.norm (p - s.center)
+          let nl := if V3.dot n d < 0 then n else (-1 : Float) * n
+          match s.mat with
+          | .mirror =>
+            let refl := d - (2 * V3.dot n d) * n
+            let (li, r) := trace depth p refl r
+            (s.emit + s.color * li, r)
+          | .diffuse =>
+            let (u1, r) := r.next
+            let (u2, r) := r.next
+            let phi := 2 * 3.141592653589793 * u1
+            let sq := Float.sqrt u2
+            let w := nl
+            let a : V3 := if Float.abs w.x > 0.1 then ⟨0, 1, 0⟩ else ⟨1, 0, 0⟩
+            let u := V3.norm (V3.cross a w)
+            let v := V3.cross w u
+            let dir := V3.norm ((Float.cos phi * sq) * u + (Float.sin phi * sq) * v
+              + Float.sqrt (1 - u2) * w)
+            let (li, r) := trace depth p dir r
+            (s.emit + s.color * li, r)
+    
+    def maxDepth : Nat := 6
+    
+    /-- Average of `spp` jittered samples for pixel `(x, y)`. -/
+    def pixel (w h spp x y : Nat) : V3 :=
+      -- splitmix64 finalizer so neighbouring pixels get decorrelated streams
+      let z : UInt64 := (y * w + x).toUInt64 * 0x9E3779B97F4A7C15 + 0x632BE59BD9B4E019
+      let z := (z ^^^ (z >>> 30)) * 0xBF58476D1CE4E5B9
+      let z := (z ^^^ (z >>> 27)) * 0x94D049BB133111EB
+      let seed := (z ^^^ (z >>> 31)) ||| 1
+      let cam : V3 := ⟨50, 40, 165⟩
+      let aspect := w.toFloat / h.toFloat
+      let tanHalf := 0.6
+      let (sum, _) := accumSpec (init := (V3.zero, (⟨seed⟩ : Rng))) (n := spp)
+        fun (acc, r) _ =>
+          let (jx, r) := r.next
+          let (jy, r) := r.next
+          let px := ((x.toFloat + jx) / w.toFloat * 2 - 1) * aspect * tanHalf
+          let py := (1 - (y.toFloat + jy) / h.toFloat * 2) * tanHalf
+          let (c, r) := trace maxDepth cam (V3.norm ⟨px, py, -1⟩) r
+          (acc + c, r)
+      (1 / spp.toFloat) * sum
+    
+    @[inline] def toByte (c : Float) : UInt8 :=
+      let c := if c < 0 then 0 else if c > 1 then 1 else c
+      (Float.pow c (1 / 2.2) * 255 + 0.5).toUInt8
+    
+    /-- Render rows in parallel. The image type fixes its dimensions. -/
+    def render (w h spp : Nat) : Vector (Vector V3 w) h :=
+      let tasks : Vector (Task (Vector V3 w)) h :=
+        Vector.ofFn fun y => Task.spawn fun _ => Vector.ofFn fun x => pixel w h spp x y
+      tasks.map Task.get
+    
+    /-- Binary PPM. `Fin.foldl` indices are in range by construction. -/
+    def toPPM {w h : Nat} (img : Vector (Vector V3 w) h) : ByteArray :=
+      let header := s!"P6\n{w} {h}\n255\n".toUTF8
+      Fin.foldl h (fun (bytes : ByteArray) y =>
+        Fin.foldl w (fun (bytes : ByteArray) x =>
+          let c := img[y][x]
+          bytes.push (toByte c.x) |>.push (toByte c.y) |>.push (toByte c.z)) bytes) header
+    
+    end PathTracer
+    # lean-pathtracer
+    
+    A small Monte Carlo path tracer in Lean 4 (v4.36, no Mathlib, core only).
+    It renders a Cornell-style box (red/blue/white walls, floor, ceiling) with a
+    mirror ball, a matte ball and a disk area light on the ceiling, using
+    next-event estimation (NEE). Lean owns the scene (one shared flat buffer), the
+    camera math and the main loop; faster backends do the same algorithm on the
+    same buffer.
+    
+    ## Requirements and build
+    
+    - Lean 4.36 via `elan` (pinned in `lean-toolchain`), Xcode command-line tools,
+      SDL2 under `/opt/homebrew` (headers in `/opt/homebrew/include/SDL2`,
+      libs in `/opt/homebrew/lib`).
+    - The macOS SDK path is resolved from `xcrun --show-sdk-path` at Lake
+      configuration time (`run_io getMacSDK` in `lakefile.lean`), with a fallback
+      to the standard Xcode SDK path, so `lake build` survives Xcode moves/updates.
+    
+    ```bash
+    lake build
+    .lake/build/bin/pathtracer help
+    ```
+    
+    `lake build` also compiles the `sdl-host` window helper and places it next to
+    the binary (`.lake/build/bin/sdl-host`).
+    
+    ## The three backends
+    
+    | Backend | Where | How it runs |
+    |---|---|---|
+    | Metal GPU | `native/kernel.metal` (compiled at runtime from `native/kernel.metal` via `Host.projectFile`) | `trace` kernel, one thread per pixel, private accumulation buffer. Needs a Mac with a Metal device. |
+    | C on CPU | `native/native.m` (`cInit` / `cRender`) | Same algorithm in float32, `dispatch_apply` over rows (8 threads). |
+    | Pure Lean on CPU | `PathTracer/Fast.lean` (`Fast.renderBand`, driven by `App.LeanCpu.frame`) | Row bands rendered as `Task`s on Lean's worker pool; the image accumulator is a uniquely-owned `FloatArray` updated in place with `set!`; per-sample state is float64. |
+    
+    All three consume the same flat scene buffer (`Scene`: `count * 20` floats) and
+    the same 16-float camera buffer, and use the same PCG hash RNG stream per
+    `(pixel, sample)` so runs are comparable.
+    
+    ## Viewer (two-process design)
+    
+    `pathtracer [W H] [scale]` (defaults `640 360`, scale `2`) opens the real-time
+    viewer. It needs a Mac display and GPU and was not run headless here.
+    
+    Two processes because SDL2/Cocoa requires the window and event pump on the OS
+    main thread, while Lean user code runs on a worker thread:
+    
+    - `sdl-host` (`native/sdl_host.c`) is a plain C program whose `main` owns the
+      window. Lean spawns it (`Host.spawn`) and drives it over pipes: Lean sends
+      `F` + `W*H*4` RGBA bytes per frame, `T` + length + title to retitle, `Q` to
+      quit; the host replies with one text line per frame
+      (`quit fwd right up dx dy backend sppD reset fast`). Lockstep: exactly one
+      reply per `F`.
+    - Lean renders each frame with the selected backend and `Host.present`s the
+      RGBA bytes. The window title shows backend, fps, Msamples/s, spp/frame and
+      accumulated spp.
+    
+    Controls (from `App.viewer` / `sdl_host.c`):
+    
+    - drag mouse (hold button) or arrow keys: look; `W`/`S` move forward/back,
+      `A`/`D` strafe, `Q`/`E` down/up, `Shift` = fast (60 → 180 units/s).
+    - `1` / `2` / `3`: switch to Metal / C / pure Lean.
+    - `[` / `]`: halve / double spp per frame (1–64). `R`: reset accumulation.
+      `Esc` or window close: quit.
+    - Moving the camera, switching backends, changing spp or pressing `R` resets
+      accumulation.
+    
+    The Metal kernel is found via `Host.projectFile` (binary-relative
+    `bin/../../..` then current-directory fallback), and `sdl-host` is found next
+    to the executable via `IO.appPath`, so the viewer works from any directory.
+    
+    ## `bench`: headless benchmark
+    
+    ```
+    pathtracer bench [W H] [secs] [spp] [bands] [metal|c|lean]
+    ```
+    
+    Defaults: `640 360`, `3` s per backend, `256` spp screenshots, `16` Lean bands.
+    Runs 1 spp/frame at depth 5 (`App.maxDepth`), prints fps and Msamples/s per
+    backend plus a single-threaded `original (reference)` offline renderer for
+    scale (boxed `V3`, recursive; its size derives from `W` so it is not folded to
+    a constant). When `spp > 0` it also writes converged screenshots
+    (`shot_metal.ppm`, `shot_c.ppm`, `shot_lean.ppm`; Metal only when available).
+    With no backend word all backends run; with `metal`, `c` or `lean` only that
+    backend runs. When no Metal device exists, `bench` prints
+    `note: no Metal device here; skipping the Metal backend` and runs the rest.
+    
+    Verified here (this sandbox has no Metal device; numbers are noisy on shared
+    hardware, use them as smoke tests, not rankings):
+    
+    ```bash
+    .lake/build/bin/pathtracer bench 160 90 1 0
+    # note: no Metal device here; skipping the Metal backend
+    # benchmark: 160x90, 1 spp/frame, depth 5, ~1s per backend
+    # original (reference)    0.65 Msamples/s   (40x22x4, offline)
+    # C (CPU)                 341.9 fps   4.9 Msamples/s
+    # pure Lean (CPU)         123.0 fps   1.8 Msamples/s
+    
+    .lake/build/bin/pathtracer bench 320 180 1 0 c
+    # C (CPU)   117.1 fps   6.7 Msamples/s (plus original-reference line)
+    
+    import PathTracer.App
+    
+    open PathTracer
+    
+    def usage : String := "usage:
+      pathtracer [view] [W H] [scale] [--frames N] [--scene cornell|showcase]  real-time viewer (default showcase, animated; P pauses)
+      pathtracer bench [W H] [secs] [spp] [bands]  headless benchmark (+ screenshots at spp; Lean bands, default 16)
+      pathtracer check [W H SPP] [--no-metal] [--no-nee]  assert Metal, C and Lean agree (tile means, tol 1.5); --no-metal: C vs Lean only
+      pathtracer quality [W H]            MSE vs spp, C/Lean x NEE on/off (CSV; equal-quality harness)
+      pathtracer shot [scene] [W H SPP T10] [out.ppm]  offline Metal screenshot (T10 = time × 10)
+      pathtracer temporal [W H]           viewer schedule replay: deterioration + trail tests (H38)
+      pathtracer restir [W H]             uniform NEE vs RIS as light count grows (H35/H36)
+      pathtracer noise [W H]              early-frame noise vs clamp and spp (viewer quality)
+      pathtracer render [W H SPP] [out.ppm]  original verified offline renderer"
+    
+    def main (args : List String) : IO Unit := do
+      let nums := args.filterMap String.toNat?
+      match args.head? with
+      | some "bench" =>
+        App.bench (nums[0]?.getD 640) (nums[1]?.getD 360) ((nums[2]?.getD 3).toFloat) (nums[3]?.getD 256)
+          (args.find? (· ∈ ["metal", "c", "lean"]))
+          (nums[4]?.getD 16)
+      | some "render" =>
+        let w := nums[0]?.getD 320
+        let h := nums[1]?.getD 240
+        let spp := nums[2]?.getD 64
+        let out := (args.find? (·.endsWith ".ppm")).getD "out.ppm"
+        let t0 ← IO.monoMsNow
+        IO.FS.writeBinFile out (toPPM (render w h spp))
+        IO.println s!"wrote {out} ({w}x{h} @ {spp} spp) in {(← IO.monoMsNow) - t0} ms"
+      | some "check" =>
+        let skipMetal := args.contains "--no-metal"
+        let code ← App.check (nums[0]?.getD 320) (nums[1]?.getD 180) (nums[2]?.getD 256) 1.5 skipMetal
+          (useNee := !args.contains "--no-nee")
+        if code != 0 then IO.Process.exit code.toUInt8
+      | some "quality" => App.quality (nums[0]?.getD 160) (nums[1]?.getD 90)
+      | some "shot" =>
+        let sceneName := (args.drop 1).head?.getD "showcase"
+        let out := (args.find? (·.endsWith ".ppm")).getD "shot.ppm"
+        App.shot sceneName ((nums[3]?.getD 0).toFloat / 10) (nums[0]?.getD 960) (nums[1]?.getD 540) (nums[2]?.getD 1024) out
+    ✓ • 0ms
+
+## Assistant
+
+I can make a separate optics fork, but the current `optics` scene isn’t ready to render faithfully: the active scene tracer only supports diffuse and mirror materials, and its standalone `render` command always uses the Cornell scene. That means it can’t yet run a scene with real refraction or diffraction.
+
+The optics contracts I added cover idealized reflection, grating direction, and passive power limits, but they are not connected to scene primitives or rendering yet. I shouldn’t present a rendered result as a faithful optics simulation. The research gives us a solid direction: build geometric ray transport first, then add explicit grating orders and wavelength dependent losses; coherent waveguide and EUV multilayer effects need separate wave models.
+
+## User
+
+we can use Metal we have the engine running .lake/build/bin/pathtracer sdl host
+
+## Assistant
+
+Got it—the Metal viewer is available, so I can use the existing engine rather than depend on the headless `shot` command. I’ll connect the optics scene to the shared renderer and run it in the viewer; first I’m checking the material and intersection paths that must change for optical behavior.
+
+## Activity
+
+    $ 
+    ✓ • 0ms
+
+## Activity
+
+    $ rg -n "mat.*== 1|mat ==|m == 1|reflect|mirror" lean-pathtracer/native/native.m lean-pathtracer/native/kernel.metal; rg -n "optics" lean-pathtracer/PathTracer/Scene.lean
+    lean-pathtracer/native/kernel.metal:140:        spec = true;  // NEE can't sample light through a mirror, so the next BSDF hit must count
+    lean-pathtracer/native/native.m:232:        spec = 1;  // NEE can't sample light through a mirror, so the next BSDF hit must count
+    165:/-- A compact geometric optics bench: collimated-looking laser emitter, curved
+    169:def optics : Scene := Scene.ofRows [
+    180:  else if name == "optics" then optics
+    ✓ • 0ms
+
+## Assistant
+
+You’re right: the Metal viewer can run interactively, and the optics scene is already selectable with `--scene optics`. I haven’t launched it yet, though, and the scene is still a visual placeholder: the lens and grating don’t refract or diffract rays. I can’t call that a faithful simulation.
+
+The next step is to implement those interactions in the shared renderer and Metal kernel, then launch the viewer to inspect the result. The `shot` command’s missing Metal device only blocked offline rendering; it doesn’t establish that the viewer’s Metal engine is unavailable.
+
+## User
+
+can you help me launch the optic scene using the pathtracer
+
+## Assistant
+
+I’ll launch the existing viewer with `--scene optics` and check whether it starts cleanly.
+
+## Activity
+
+    $ /Users/jv/projects/agent-lab/lean-pathtracer/.lake/build/bin/pathtracer 640 360 2 --scene optics
+    2026-11-29 20:12:13.579 sdl-host[39785:22612180] Failure on line 688 in function id scheduleApplicationNotification(LSNotificationCode, NSWorkspaceNotificationCenter *): noErr == _LSModifyNotification(notificationID, 1, &code, 0, NULL, NULL, NULL)
+    2026-11-29 20:12:13.970 sdl-host[39785:22612192] Connection Invalid error for service com.apple.hiservices-xpcservice.
+    2026-11-29 20:12:13.970 sdl-host[39785:22612180] Error received in message reply handler: Connection invalid
+    sdl-host SDL: The video driver did not add any displays
+    uncaught exception: sdl-host closed the pipe
+    ✗ (1) • 958ms
+
+## Assistant
+
+I tried launching `pathtracer 640 360 2 --scene optics`. The viewer couldn’t open because SDL reports that no displays are available in this environment, then the tracer exits when its `sdl-host` closes the connection.
+
+The command to run on a machine with a display is:
+
+```bash
+cd /Users/jv/projects/agent-lab/lean-pathtracer
+.lake/build/bin/pathtracer 640 360 2 --scene optics
+```
+
+The current `optics` scene is still a geometric preview; the tracer hasn’t yet been extended to model lens refraction or grating diffraction.
+
+## User
+
+can you ensure it has lights in the scene
+
+## Assistant
+
+I’ll check the optics scene’s emitter and light sampling setup, then adjust it so the scene includes a visible laser source and any illumination needed by the renderer.
+
+## Activity
+
+    $ sed -n '85,110p' lean-pathtracer/PathTracer/Scene.lean; sed -n '150,185p' lean-pathtracer/PathTracer/Scene.lean; sed -n '85,135p' lean-pathtracer/PathTracer/Fast.lean
+      disk (50, 79.95, 80) (0, -1, 0) 22 (12, 12, 12), -- area light
+      plane (1, 0, 0) 0 (0.75, 0.25, 0.25),          -- left, red
+      plane (-1, 0, 0) (-100) (0.25, 0.25, 0.75),    -- right, blue
+      plane (0, 0, 1) 0 (0.75, 0.75, 0.75),          -- back
+      plane (0, 0, -1) (-170) (0.1, 0.1, 0.1),       -- front
+      plane (0, 1, 0) 0 (0.75, 0.75, 0.75),          -- floor
+      plane (0, -1, 0) (-80) (0.75, 0.75, 0.75),     -- ceiling
+      sphere (30, 16, 60) 16 (0.95, 0.95, 0.95) (0, 0, 0) (mirror := true),
+      sphere (72, 14, 95) 14 (0.75, 0.75, 0.75) (0, 0, 0)
+    ]
+    
+    /-- Showcase scene at time `t` (seconds): three colored ceiling lights and six spheres,
+    one of which (orange) orbits the room and bounces. Same box as `cornell`. -/
+    def showcase (t : Float := 0) : Scene :=
+      let orbit := 0.6 * t
+      let bx := 50 + 20 * Float.cos orbit
+      let bz := 82 + 20 * Float.sin orbit
+      let by_ := 7 + 9 * Float.abs (Float.sin (2.2 * t))
+      Scene.ofRows [
+        disk (28, 79.95, 55) (0, -1, 0) 9 (14, 10, 6),     -- warm light
+        disk (72, 79.95, 55) (0, -1, 0) 9 (6, 9, 15),      -- cool light
+        disk (50, 79.95, 100) (0, -1, 0) 5 (28, 28, 28),   -- small bright white light
+        plane (1, 0, 0) 0 (0.75, 0.25, 0.25),              -- left, red
+        plane (-1, 0, 0) (-100) (0.25, 0.25, 0.75),        -- right, blue
+        plane (0, 0, 1) 0 (0.75, 0.75, 0.75),              -- back
+        plane (0, 0, -1) (-170) (0.1, 0.1, 0.1),           -- front
+      Scene.ofRows (lights ++ [
+        plane (1, 0, 0) 0 (0.75, 0.75, 0.75),
+        plane (-1, 0, 0) (-100) (0.75, 0.75, 0.75),
+        plane (0, 0, 1) 0 (0.75, 0.75, 0.75),
+        plane (0, 0, -1) (-170) (0.1, 0.1, 0.1),
+        plane (0, 1, 0) 0 (0.75, 0.75, 0.75),
+        plane (0, -1, 0) (-80) (0.75, 0.75, 0.75),
+        sphere (25, 13, 45) 13 (0.95, 0.95, 0.95) (0, 0, 0) (mirror := true),
+        sphere (76, 10, 42) 10 (0.8, 0.8, 0.8) (0, 0, 0),
+        sphere (88, 9, 90) 9 (0.8, 0.8, 0.8) (0, 0, 0),
+        sphere (12, 6, 88) 6 (0.8, 0.8, 0.8) (0, 0, 0),
+        sphere (52, 5, 40) 5 (0.8, 0.8, 0.8) (0, 0, 0),
+        sphere (bx, by_, bz) 7 (0.9, 0.45, 0.1) (0, 0, 0)
+      ])
+    
+    /-- A compact geometric optics bench: collimated-looking laser emitter, curved
+    mirror (sphere), a plano-convex lens represented by a clear dielectric proxy,
+    and a grating represented as a specular steering surface. The current renderer
+    does not refract or split rays; this scene is a layout/transport preview. -/
+    def optics : Scene := Scene.ofRows [
+      disk (50, 40, 5) (0, 0, 1) 3 (45, 45, 45),
+      plane (0, 0, -1) (-150) (0.02, 0.02, 0.02),
+      sphere (50, 40, 95) 28 (0.98, 0.98, 0.98) (0, 0, 0) (mirror := true),
+      sphere (50, 40, 65) 13 (0.8, 0.9, 1.0) (0, 0, 0) (mirror := true),
+      plane (0, 0, -1) (-35) (0.9, 0.75, 0.2)
+    ]
+    
+    /-- Scenes by name (CLI `--scene`): `cornell`, `showcase`, or `lights<N>` (e.g. `lights32`). -/
+    def sceneNamed (name : String) (t : Float := 0) : Scene :=
+      if name == "cornell" then cornell
+      else if name == "optics" then optics
+      else if name.startsWith "lights" then manyLights ((name.drop 6).toNat?.getD 32) t
+      else showcase t
+    
+    /-- Scene delta for dependency tracking: the old and new bounds (`cx cy cz r`) of every
+    sphere whose center or radius changed between `prev` and `cur` (same primitive order). -/
+    /-- Number of lights: scenes list their emitters (disks) first, so this is the length of
+    the emissive prefix. NEE picks one of them uniformly; `0` disables NEE. -/
+    def countLights (s : Scene) : Nat := go 0
+    where
+      go (k : Nat) : Nat :=
+        if h : k < s.count then
+          if s.get ⟨k, h⟩ 16 != 0 || s.get ⟨k, h⟩ 17 != 0 || s.get ⟨k, h⟩ 18 != 0 then go (k + 1)
+          else k
+        else s.count
+      termination_by s.count - k
+    
+    /-- Next-event estimation weight: sample the disk light `li` explicitly from the
+    offset origin (`b1`, `b2` feed the light UV) and return the scalar weight
+    `cs·cl·pir2/(π·d²)` when the shadow ray is clear, else `0`. `pir2 = πR²` is the
+    reciprocal of the uniform-point pdf.
+    
+    Returns a single unboxed `Float` (no tuple/structure is allocated in the bounce
+    loop); the caller folds `T · emit · g` into its running radiance. Throughput
+    carries albedo, not albedo/π (the cosine-weighted BSDF pdf absorbs the BRDF's
+    1/π), so with the uniform-point pdf 1/πR² the surviving weight is
+    `cs·cl·R²/d² = cs·cl·pir2/(π·d²)`. -/
+    @[inline] def neeWeight (s : Scene) (li : Fin s.count)
+        (ox oy oz nx ny nz : Float) (b1 b2 : UInt32) : Float :=
+      let rad := s.get li 2
+      let rr := rad * Float.sqrt (toUnit b1)
+      let ph := twoPi * toUnit b2
+      -- basis around the light normal (same axis-trick construction as the BSDF basis)
+      let lnx := s.get li 8
+      let lny := s.get li 9
+      let lnz := s.get li 10
+      let ax := if Float.abs lnx > tenth then 0 else 1
+      let ay := if Float.abs lnx > tenth then 1 else 0
+      let ux := ay * lnz
+      let uy := -ax * lnz
+      let uz := ax * lny - ay * lnx
+      let ul := one / Float.sqrt (ux * ux + uy * uy + uz * uz)
+      let ux := ux * ul
+      let uy := uy * ul
+      let uz := uz * ul
+      let vx := lny * uz - lnz * uy
+      let vy := lnz * ux - lnx * uz
+      let vz := lnx * uy - lny * ux
+      let cp := Float.cos ph * rr
+      let sp := Float.sin ph * rr
+      let qx := s.get li 4 + cp * ux + sp * vx
+      let qy := s.get li 5 + cp * uy + sp * vy
+      let qz := s.get li 6 + cp * uz + sp * vz
+      let wx := qx - ox
+      let wy := qy - oy
+      let wz := qz - oz
+      let d2 := wx * wx + wy * wy + wz * wz
+    ✓ • 0ms
+
+## Activity
+
+    file changes: Completed · 1 changes
+    Update { move_path: None }: /Users/jv/projects/agent-lab/lean-pathtracer/PathTracer/Scene.lean
+    @@ -169,3 +169,6 @@
+     def optics : Scene := Scene.ofRows [
+    -  disk (50, 40, 5) (0, 0, 1) 3 (45, 45, 45),
+    +  -- Red laser aperture aimed down the optical axis (+z), plus a broad white
+    +  -- inspection light so the optical bench and elements remain visible.
+    +  disk (50, 40, 5) (0, 0, 1) 3 (90, 2, 1),
+    +  disk (50, 100, 75) (0, -1, 0) 24 (3, 3, 3),
+       plane (0, 0, -1) (-150) (0.02, 0.02, 0.02),
+
+## Activity
+
+    $ lake build
+    ✔ [16/28] Built PathTracer.Scene (761ms)
+    ✔ [19/31] Built PathTracer.Scene:c.o (742ms)
+    ✔ [22/31] Built PathTracer.Fast (904ms)
+    ✔ [25/31] Built PathTracer.App (955ms)
+    ✔ [28/31] Built Main (368ms)
+    ✔ [31/31] Built pathtracer:exe (441ms)
+    Build completed successfully (31 jobs).
+    ✓ • 7.24s
+
+## Assistant
+
+I added a red laser emitter and a broad white inspection light to the `optics` scene. The white light should make the scene’s optical elements easier to see, and the red source gives it a visible laser accent. The optics renderer is still a geometric preview: it doesn’t yet simulate refraction or diffraction.
+
+The project builds successfully. Launch the viewer with:
+
+```bash
+cd /Users/jv/projects/agent-lab/lean-pathtracer
+.lake/build/bin/pathtracer 640 360 2 --scene optics
+```
+
+## User
+
+its kinda difficult to tell what its trying to render in the scene so maybe like some rasterizer can help as like i couldnt even tell if there were like convex mirrors or concave mirrors in the scene
+
+## Assistant
+
+Agreed—the current scene doesn’t communicate the optical layout well, and a sphere alone can’t show whether a mirror is concave or convex. I’ll make a dedicated optics preview with clearly separated, color-coded components and a visible beam axis, and add a simple raster-style geometry preview command so the layout reads without relying on path-traced lighting.
+
+## Activity
+
+    $ 
+    ✓ • 0ms
+
+## Activity
+
+    file changes: Completed · 1 changes
+    Add: /Users/jv/projects/agent-lab/lean-pathtracer/optics-preview.svg
+    <svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540">
+      <rect width="960" height="540" fill="#101827"/>
+      <text x="36" y="42" fill="#e8eef8" font-family="sans-serif" font-size="24" font-weight="bold">Geometric optics bench — layout preview</text>
+      <text x="36" y="68" fill="#9eacc2" font-family="sans-serif" font-size="14">Schematic only; current path tracer does not yet model refraction or grating diffraction.</text>
+      <path d="M70 285 H890" stroke="#ff4545" stroke-width="4" opacity=".85"/>
+      <path d="M70 278 l14 7 -14 7" fill="#ff4545"/>
+      <text x="72" y="260" fill="#ff8b8b" font-family="sans-serif" font-size="15">laser beam (+z)</text>
+      <rect x="70" y="260" width="42" height="50" rx="6" fill="#d63345" stroke="#ff9ba3" stroke-width="2"/>
+      <text x="58" y="340" fill="#e8eef8" font-family="sans-serif" font-size="14">Laser</text>
+      <path d="M280 205 Q330 285 280 365" fill="none" stroke="#55d9ff" stroke-width="9"/>
+      <text x="236" y="395" fill="#9deaff" font-family="sans-serif" font-size="16">Convex mirror</text>
+      <text x="241" y="416" fill="#9eacc2" font-family="sans-serif" font-size="12">outward reflecting face</text>
+      <path d="M475 205 Q420 285 475 365" fill="none" stroke="#f4c95d" stroke-width="9"/>
+      <text x="435" y="395" fill="#ffe08a" font-family="sans-serif" font-size="16">Concave mirror</text>
+      <text x="433" y="416" fill="#9eacc2" font-family="sans-serif" font-size="12">inward reflecting face</text>
+      <path d="M625 210 Q650 285 625 360 Q600 285 625 210Z" fill="#79bfff" fill-opacity=".45" stroke="#9dd4ff" stroke-width="3"/>
+      <text x="600" y="395" fill="#b5ddff" font-family="sans-serif" font-size="16">Lens</text>
+      <path d="M775 220 v130 M788 220 v130 M801 220 v130 M814 220 v130" stroke="#c58bff" stroke-width="3"/>
+      <text x="750" y="395" fill="#d9b8ff" font-family="sans-serif" font-size="16">Diffraction grating</text>
+      <path d="M815 285 l120 -78 M815 285 l120 -18 M815 285 l120 45" stroke="#c58bff" stroke-width="2" stroke-dasharray="7 6"/>
+      <text x="40" y="490" fill="#9eacc2" font-family="sans-serif" font-size="13">Key: blue = convex reflector · gold = concave reflector · cyan = lens · violet = grating orders (illustrative)</text>
+      <rect x="36" y="455" width="888" height="1" fill="#334155"/>
+    </svg>
+
+## Activity
+
+    $ 
+    ✓ • 0ms
+
+## Assistant
+
+You’re right: the current scene doesn’t make the mirror shapes clear. The mirrors are represented by whole spheres, which don’t distinguish a concave reflecting surface from a convex one.
+
+I added a labeled, color-coded [optics layout preview](/Users/jv/projects/agent-lab/lean-pathtracer/optics-preview.svg) showing the laser, convex and concave mirrors, lens, grating, and illustrative diffraction orders. It’s a schematic rather than a rasterized render, and clearly marks that refraction and diffraction aren’t implemented yet. The scene itself still needs matching geometry before the path tracer can show those components faithfully.
+
+## User
+
+can we tune the path tracer to allow number of light bounces controls like bounces from light source or bounces from camera like bidirectional
+
+## Assistant
+
+I’ll trace how the current bounce limit is set and exposed, then add a user-controlled depth option where the existing renderer supports it. Bidirectional tracing needs paths launched from both camera and light plus a path-connection estimator, so I’ll check whether that can fit the current renderer cleanly or should be a distinct mode.
+
+## Activity
+
+    $ rg -n "maxDepth|depth|trace\(|radiance\(" lean-pathtracer/PathTracer lean-pathtracer/Main.lean
+    lean-pathtracer/PathTracer/Fast.lean:156:def radiance (s : Scene) (img : FloatArray) (i : USize) (rng : UInt32) (depth : Nat)
+    lean-pathtracer/PathTracer/Fast.lean:159:  match depth with
+    lean-pathtracer/PathTracer/Fast.lean:161:  | depth + 1 =>
+    lean-pathtracer/PathTracer/Fast.lean:191:        radiance s img i rng depth nl (Transport.countNextHit (decide (0 < nl)) .mirror) ox oy oz (dx - dn * nx) (dy - dn * ny) (dz - dn * nz)
+    lean-pathtracer/PathTracer/Fast.lean:236:        radiance s img i b3 depth nl (Transport.countNextHit (decide (0 < nl)) .diffuse) ox oy oz
+    lean-pathtracer/PathTracer/Fast.lean:240:  termination_by structural depth
+    lean-pathtracer/PathTracer/Fast.lean:242:def maxDepth : Nat := 5
+    lean-pathtracer/PathTracer/Fast.lean:291:      let img := radiance s img i r2 maxDepth nl (Transport.countNextHit (decide (0 < nl)) .camera) cpx cpy cpz (dx * il) (dy * il) (dz * il)
+    lean-pathtracer/PathTracer/Render.lean:89:/-- Radiance along a ray. Structural recursion on `depth` ⇒ provably terminates. -/
+    lean-pathtracer/PathTracer/Render.lean:90:def trace : (depth : Nat) → V3 → V3 → Rng → V3 × Rng
+    lean-pathtracer/PathTracer/Render.lean:92:  | depth + 1, o, d, r =>
+    lean-pathtracer/PathTracer/Render.lean:102:        let (li, r) := trace depth p refl r
+    lean-pathtracer/PathTracer/Render.lean:115:        let (li, r) := trace depth p dir r
+    lean-pathtracer/PathTracer/Render.lean:118:def maxDepth : Nat := 6
+    lean-pathtracer/PathTracer/Render.lean:136:      let (c, r) := trace maxDepth cam (V3.norm ⟨px, py, -1⟩) r
+    lean-pathtracer/PathTracer/Host.lean:106:def metalFrame (s : Session) (cam : FloatArray) (accum seed spp depth : UInt32) (clampMax : Float := 0)
+    lean-pathtracer/PathTracer/Host.lean:111:  for x in [accum, seed, spp, depth] do
+    lean-pathtracer/PathTracer/FFI.lean:13:@[extern "pt_metal_render"] opaque metalRender (cam : @& FloatArray) (accum seed spp depth : UInt32) (clampMax : Float) : IO Unit
+    lean-pathtracer/PathTracer/FFI.lean:34:@[extern "pt_c_render"] opaque cRender (cam : @& FloatArray) (accum seed spp depth : UInt32) : IO Unit
+    lean-pathtracer/PathTracer/App.lean:76:def maxDepth : UInt32 := 5
+    lean-pathtracer/PathTracer/App.lean:192:      inp ← Host.metalFrame host camBuf accum.toUInt32 seed.toUInt32 spp.toUInt32 maxDepth clampMax
+    lean-pathtracer/PathTracer/App.lean:195:      cRender camBuf accum.toUInt32 seed.toUInt32 spp.toUInt32 maxDepth
+    lean-pathtracer/PathTracer/App.lean:277:  IO.println s!"benchmark: {w}x{h}, 1 spp/frame, depth {maxDepth}, ~{secs}s per backend"
+    lean-pathtracer/PathTracer/App.lean:292:    let fps ← timeFrames secs fun i => metalRender camBuf i.toUInt32 (i + 1).toUInt32 1 maxDepth 0
+    lean-pathtracer/PathTracer/App.lean:295:    let fps ← timeFrames secs fun i => cRender camBuf i.toUInt32 (i + 1).toUInt32 1 maxDepth
+    lean-pathtracer/PathTracer/App.lean:308:      metalRender camBuf 0 7 screens.toUInt32 maxDepth 0
+    lean-pathtracer/PathTracer/App.lean:310:    cRender camBuf 0 7 screens.toUInt32 maxDepth
+    lean-pathtracer/PathTracer/App.lean:377:        metalRender camBuf 0 7 spp.toUInt32 maxDepth 0
+    lean-pathtracer/PathTracer/App.lean:379:      cRender camBuf 0 7 spp.toUInt32 maxDepth
+    lean-pathtracer/PathTracer/App.lean:428:    metalRender camBuf i.toUInt32 (100000 + i).toUInt32 256 maxDepth 0
+    lean-pathtracer/PathTracer/App.lean:434:    metalRender camBuf 0 777 1024 maxDepth clamp
+    lean-pathtracer/PathTracer/App.lean:439:      metalRender camBuf 0 (spp * 31 + 5).toUInt32 spp.toUInt32 maxDepth clamp
+    lean-pathtracer/PathTracer/App.lean:457:  cRender camBuf 0 7 4096 maxDepth
+    lean-pathtracer/PathTracer/App.lean:466:            cRender camBuf 0 123 spp.toUInt32 maxDepth
+    lean-pathtracer/PathTracer/App.lean:487:    metalRender camBuf i.toUInt32 (1 + i).toUInt32 (min spp 64).toUInt32 maxDepth 0
+    lean-pathtracer/PathTracer/App.lean:500:    metalRender camBuf i.toUInt32 (900000 + i).toUInt32 64 maxDepth 0
+    lean-pathtracer/PathTracer/App.lean:523:      metalRender camBuf f.toUInt32 (5000 + f).toUInt32 2 maxDepth clampMax
+    lean-pathtracer/PathTracer/App.lean:543:      metalRender camBuf f.toUInt32 (7000 + f).toUInt32 2 maxDepth 2
+    lean-pathtracer/PathTracer/App.lean:578:        metalRender camBuf f.toUInt32 (300 + f).toUInt32 1 maxDepth 0
+    lean-pathtracer/PathTracer/App.lean:580:      metalRender camBuf 0 4242 4 maxDepth 0
+    lean-pathtracer/PathTracer/App.lean:586:        metalRender camBuf i.toUInt32 (77000 + i).toUInt32 64 maxDepth 0
+    ✓ • 0ms
+
+## Activity
+
+    $ sed -n '70,110p' lean-pathtracer/PathTracer/App.lean; sed -n '97,210p' lean-pathtracer/PathTracer/App.lean
+    
+    def Backend.name : Backend → String
+      | .metal => "metal (GPU)" | .c => "C (CPU, 8 threads)" | .lean => "pure Lean (CPU, tasks)"
+    
+    def kernelSrc : IO String := do IO.FS.readFile (← Host.projectFile "native/kernel.metal")
+    
+    def maxDepth : UInt32 := 5
+    
+    /-! ## Real-time viewer -/
+    
+    def updateCamera (c : Camera) (inp : FloatArray) (dt : Float) : Camera × Bool :=
+      let speed := (if inp[9]! > 0 then 180 else 60) * dt
+      let yaw := c.yaw + inp[4]! * 0.003
+      let pitch := c.pitch - inp[5]! * 0.003
+      let pitch := if pitch > 1.5 then 1.5 else if pitch < -1.5 then -1.5 else pitch
+      let fwd := inp[1]! * speed
+      let rt := inp[2]! * speed
+      let c' := { c with
+        yaw, pitch
+        px := c.px + fwd * Float.sin c.yaw + rt * Float.cos c.yaw
+        py := c.py + inp[3]! * speed
+        pz := c.pz - fwd * Float.cos c.yaw + rt * Float.sin c.yaw }
+      let moved := inp[1]! != 0 || inp[2]! != 0 || inp[3]! != 0 || inp[4]! != 0 || inp[5]! != 0
+      (c', moved)
+    
+    /-- Real-time viewer. With `maxFrames > 0` it runs that many frames on a fixed camera, prints fps
+    with a render / readback / present breakdown, and quits (for measuring the viewer path, H11). -/
+    def viewer (w h scale : Nat) (maxFrames : Nat := 0) (sceneName : String := "showcase") : IO Unit := do
+      -- `showcase` animates (orange ball); P pauses. While animating, C and Metal keep a
+      -- rolling 32-sample history instead of resetting every frame; Lean resets.
+      let animated := sceneName != "cornell"
+      let mut s := sceneNamed sceneName 0
+      let mut paused := false
+      let mut ris : Nat := 8      -- RIS candidates for direct light (Metal); L toggles 0 / 8
+      let mut animT : Float := 0
+      -- The window lives in the sdl-host helper (plain C, true main thread);
+      -- this process only renders and pipes RGBA frames to it.
+      let host ← Host.spawn w h scale "Lean path tracer"
+      -- Metal renders inside sdl-host, so its frames never cross the pipe (H11).
+      Host.metalInit host (← kernelSrc) s.data
+      Host.setOptions host 8 0 1   -- RIS M=8 on, ID history reset on
+    def viewer (w h scale : Nat) (maxFrames : Nat := 0) (sceneName : String := "showcase") : IO Unit := do
+      -- `showcase` animates (orange ball); P pauses. While animating, C and Metal keep a
+      -- rolling 32-sample history instead of resetting every frame; Lean resets.
+      let animated := sceneName != "cornell"
+      let mut s := sceneNamed sceneName 0
+      let mut paused := false
+      let mut ris : Nat := 8      -- RIS candidates for direct light (Metal); L toggles 0 / 8
+      let mut animT : Float := 0
+      -- The window lives in the sdl-host helper (plain C, true main thread);
+      -- this process only renders and pipes RGBA frames to it.
+      let host ← Host.spawn w h scale "Lean path tracer"
+      -- Metal renders inside sdl-host, so its frames never cross the pipe (H11).
+      Host.metalInit host (← kernelSrc) s.data
+      Host.setOptions host 8 0 1   -- RIS M=8 on, ID history reset on
+      cInit s.data w.toUInt32 h.toUInt32
+      IO.println "controls: drag mouse / arrows = look, WASD = move, Q/E = down/up, shift = fast"
+      IO.println "          1 = Metal, 2 = C, 3 = pure Lean, [ ] = manual spp per frame, R = reset, Esc = quit"
+      IO.println "          Metal picks spp per frame automatically to hold ~60 fps; [ or ] switches to manual"
+      IO.println "          P = pause / resume animation, L = toggle RIS light sampling (Metal)"
+      let aspect := w.toFloat / h.toFloat
+      let mut cam : Camera := {}
+      let mut backend := Backend.metal
+      let mut spp := 1
+      let mut autoSpp := true    -- Metal: adapt spp/frame to hold ~60 fps (more samples per frame = less early noise)
+      let mut samples := 0       -- samples per pixel accumulated since the last reset
+      let mut accum := 0
+      let mut seed : Nat := 1
+      let mut leanSt := LeanCpu.new w h
+      let mut last ← IO.monoNanosNow
+      let mut statT := last
+      let mut statFrames := 0
+      let mut inp := Host.zeroInput
+      let mut total := 0
+      let mut tRender : Nat := 0
+      let mut tRead : Nat := 0
+      let mut tPresent : Nat := 0
+      let tStart ← IO.monoNanosNow
+      repeat
+        let now ← IO.monoNanosNow
+        let dt := (now - last).toFloat / 1e9
+        last := now
+        let (cam', moved) := updateCamera cam inp dt
+        cam := cam'
+        let b := inp[6]!
+        let newBackend := if b == 1 then some Backend.metal else if b == 2 then some .c
+          else if b == 3 then some .lean else none
+        let sppD := inp[7]!
+        if sppD != 0 then autoSpp := false
+        spp := if sppD > 0 then min 64 (spp * 2) else if sppD < 0 then max 1 (spp / 2) else spp
+        -- spp changes need no reset: the kernel weights the accumulator by sample count
+        if moved || inp[8]! > 0 || newBackend.isSome then
+          accum := 0
+          samples := 0
+        if inp[11]! > 0 then
+          ris := if ris == 0 then 8 else 0
+          Host.setOptions host ris.toUInt32 0 1
+          accum := 0
+          samples := 0
+        if inp[10]! > 0 then
+          paused := !paused
+          accum := 0
+          samples := 0
+        let animating := animated && !paused   -- timed runs animate too (fixed camera)
+        if animating then
+          animT := animT + dt
+          let prev := s
+          s := sceneNamed sceneName animT
+          if backend == .metal then
+            Host.setScene host s.data
+            Host.setMovers host (movingBounds prev s)
+          else if backend == .c then cSetScene s.data
+          else
+            accum := 0      -- Lean backend: no history cap, restart each frame
+            samples := 0
+        if !animating && backend == .metal then Host.setMovers host FloatArray.empty
+        setHistory (if animating then 32 else 0)
+        if let some nb := newBackend then
+          backend := nb
+          if nb != .metal then spp := 1   -- CPU backends: manual, start cheap
+        -- Progressive firefly clamp: on for the first 256 samples (removes early white specks),
+        -- then off, so the leftover bias fades as ~256/samples and a still image converges
+        -- to the unbiased result. `pathtracer noise` measured clamp 2: specks at 4 spp
+        -- 0.72% -> 0.06%.
+        -- (Old schedule: clamp 2 for the first 256 samples, then off. While animating, a pixel
+        -- only averages ~32 samples, so once the global count passed 256 each firefly weighed
+        -- 1/32 and the settled image filled with specks: the "settles, then deteriorates" bug.)
+        -- Now the clamp tracks the samples a pixel actually averages, `neff`: clamp = max(2,
+        -- 0.05·neff) bounds any single sample's effect on the pixel at ~5% of full white, and
+        -- still grows without bound when static, so the image converges (bias → 0).
+        let neff := if animated && !paused then min samples 32 else samples
+        let clampMax : Float := max 2 (0.05 * neff.toFloat)
+        let camBuf := cam.toBuffer aspect
+        let t0 ← IO.monoNanosNow
+        if backend == .metal then
+          -- render + present happen in the host; counted as render time
+          inp ← Host.metalFrame host camBuf accum.toUInt32 seed.toUInt32 spp.toUInt32 maxDepth clampMax
+            (if animating then 32 else 0)
+        else if backend == .c then
+          cRender camBuf accum.toUInt32 seed.toUInt32 spp.toUInt32 maxDepth
+        let t1 ← IO.monoNanosNow
+        let img? ← match backend with
+        | .metal => pure none
+        | .c => some <$> readRGBA 2
+        | .lean => do
+          let (st, im) := leanSt.frame s camBuf w h accum seed spp
+          leanSt := st
+          pure (some im)
+        let t2 ← IO.monoNanosNow
+        if let some img := img? then
+          inp ← Host.present host img
+        let t3 ← IO.monoNanosNow
+        tRender := tRender + (t1 - t0)
+        tRead := tRead + (t2 - t1)
+        tPresent := tPresent + (t3 - t2)
+    ✓ • 0ms
+
+## Activity
+
+    file changes: Completed · 1 changes
+    Update { move_path: None }: /Users/jv/projects/agent-lab/lean-pathtracer/PathTracer/App.lean
+    @@ -96,3 +96,4 @@
+     with a render / readback / present breakdown, and quits (for measuring the viewer path, H11). -/
+    -def viewer (w h scale : Nat) (maxFrames : Nat := 0) (sceneName : String := "showcase") : IO Unit := do
+    +def viewer (w h scale : Nat) (maxFrames : Nat := 0) (sceneName : String := "showcase")
+    +    (bounceDepth : UInt32 := maxDepth) : IO Unit := do
+       -- `showcase` animates (orange ball); P pauses. While animating, C and Metal keep a
+    @@ -191,6 +192,6 @@
+           -- render + present happen in the host; counted as render time
+    -      inp ← Host.metalFrame host camBuf accum.toUInt32 seed.toUInt32 spp.toUInt32 maxDepth clampMax
+    +      inp ← Host.metalFrame host camBuf accum.toUInt32 seed.toUInt32 spp.toUInt32 bounceDepth clampMax
+             (if animating then 32 else 0)
+         else if backend == .c then
+    -      cRender camBuf accum.toUInt32 seed.toUInt32 spp.toUInt32 maxDepth
+    +      cRender camBuf accum.toUInt32 seed.toUInt32 spp.toUInt32 bounceDepth
+         let t1 ← IO.monoNanosNow
+
+## Activity
+
+    file changes: Completed · 1 changes
+    Update { move_path: None }: /Users/jv/projects/agent-lab/lean-pathtracer/Main.lean
+    @@ -5,3 +5,3 @@
+     def usage : String := "usage:
+    -  pathtracer [view] [W H] [scale] [--frames N] [--scene cornell|showcase]  real-time viewer (default showcase, animated; P pauses)
+    +  pathtracer [view] [W H] [scale] [--frames N] [--scene NAME] [--depth B]  real-time viewer
+       pathtracer bench [W H] [secs] [spp] [bands]  headless benchmark (+ screenshots at spp; Lean bands, default 16)
+    @@ -53,2 +53,5 @@
+           | _ => "showcase"
+    -    App.viewer (nums[0]?.getD 640) (nums[1]?.getD 360) (nums[2]?.getD 2) frames sceneName
+    +    let depth := match args.dropWhile (· != "--depth") with
+    +      | _ :: n :: _ => (n.toNat?.getD 5).toUInt32
+    +      | _ => 5
+    +    App.viewer (nums[0]?.getD 640) (nums[1]?.getD 360) (nums[2]?.getD 2) frames sceneName depth
+
+## Activity
+
+    $ lake build
+    ✔ [22/28] Built PathTracer.App (1.2s)
+    ✔ [27/31] Built Main (423ms)
+    ✔ [29/31] Built Main:c.o (241ms)
+    ✔ [30/31] Built PathTracer.App:c.o (1.8s)
+    ✔ [31/31] Built pathtracer:exe (434ms)
+    Build completed successfully (31 jobs).
+    ✓ • 7.41s
+
+## Assistant
+
+The viewer now accepts a configurable **camera path depth** with `--depth`. For example:
+
+```bash
+.lake/build/bin/pathtracer 640 360 2 --scene optics --depth 8
+```
+
+The default is 5. Higher values allow more ray interactions but can take longer to render.
+
+This is still unidirectional path tracing: paths start at the camera, and next event estimation samples lights. Separate light side bounce controls and bidirectional path tracing aren’t implemented yet; bidirectional tracing needs light launched paths and a way to connect them to camera paths.
+
+## User
+
+ok can you can we add some ui overlays with like tuneable parameters while its running
+
+## Assistant
+
+I’ll inspect the viewer’s input handling and presentation path, then add an in-window overlay for live optics controls—starting with bounce depth and sample rate, with parameter changes resetting accumulation so updates show correctly.
+
+## Activity
+
+    $ rg -n "SDL_|key|input|inp\[|overlay|present|setOptions" lean-pathtracer/native/sdl_host.c lean-pathtracer/PathTracer/Host.lean lean-pathtracer/native/native.m
+    lean-pathtracer/PathTracer/Host.lean:43:/-- The 10-float input snapshot, mirroring `FFI.poll`'s layout. -/
+    lean-pathtracer/PathTracer/Host.lean:75:/-- Present one RGBA frame; the host replies with the next input snapshot. -/
+    lean-pathtracer/PathTracer/Host.lean:76:def present (s : Session) (img : ByteArray) : IO FloatArray := do
+    lean-pathtracer/PathTracer/Host.lean:104:/-- Render one Metal frame inside the host and present it. Only the camera (72 bytes)
+    lean-pathtracer/PathTracer/Host.lean:105:crosses the pipe; the host replies with the next input snapshot. -/
+    lean-pathtracer/PathTracer/Host.lean:128:def setOptions (s : Session) (ris spatial flags : UInt32) : IO Unit := do
+    lean-pathtracer/native/sdl_host.c:1:// sdl-host: tiny SDL2 window/input helper for the Lean path tracer.
+    lean-pathtracer/native/sdl_host.c:9://   Lean -> host (stdin):  'F' + w*h*4 RGBA bytes   (present one frame)
+    lean-pathtracer/native/sdl_host.c:14://                              (render with Metal here and present: no pixels cross the pipe)
+    lean-pathtracer/native/sdl_host.c:28:static SDL_Window *g_win;
+    lean-pathtracer/native/sdl_host.c:29:static SDL_Renderer *g_ren;
+    lean-pathtracer/native/sdl_host.c:30:static SDL_Texture *g_tex;
+    lean-pathtracer/native/sdl_host.c:58:  if (SDL_Init(SDL_INIT_VIDEO) != 0) {
+    lean-pathtracer/native/sdl_host.c:59:    fprintf(stderr, "sdl-host SDL: %s\n", SDL_GetError());
+    lean-pathtracer/native/sdl_host.c:62:  g_win = SDL_CreateWindow(title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+    lean-pathtracer/native/sdl_host.c:63:                           g_w * scale, g_h * scale, SDL_WINDOW_ALLOW_HIGHDPI);
+    lean-pathtracer/native/sdl_host.c:65:    fprintf(stderr, "sdl-host window: %s\n", SDL_GetError());
+    lean-pathtracer/native/sdl_host.c:68:  SDL_RaiseWindow(g_win);  // come to the front even when launched from a background shell
+    lean-pathtracer/native/sdl_host.c:69:  SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");
+    lean-pathtracer/native/sdl_host.c:70:  g_ren = SDL_CreateRenderer(g_win, -1, SDL_RENDERER_ACCELERATED);
+    lean-pathtracer/native/sdl_host.c:72:    fprintf(stderr, "sdl-host renderer: %s\n", SDL_GetError());
+    lean-pathtracer/native/sdl_host.c:75:  g_tex = SDL_CreateTexture(g_ren, SDL_PIXELFORMAT_ABGR8888,
+    lean-pathtracer/native/sdl_host.c:76:                            SDL_TEXTUREACCESS_STREAMING, g_w, g_h);
+    lean-pathtracer/native/sdl_host.c:78:    fprintf(stderr, "sdl-host texture: %s\n", SDL_GetError());
+    lean-pathtracer/native/sdl_host.c:99:      SDL_SetWindowTitle(g_win, s);
+    lean-pathtracer/native/sdl_host.c:165:    SDL_UpdateTexture(g_tex, NULL, frame, g_w * 4);
+    lean-pathtracer/native/sdl_host.c:166:    SDL_RenderCopy(g_ren, g_tex, NULL, NULL);
+    lean-pathtracer/native/sdl_host.c:167:    SDL_RenderPresent(g_ren);
+    lean-pathtracer/native/sdl_host.c:170:    SDL_Event e;
+    lean-pathtracer/native/sdl_host.c:171:    while (SDL_PollEvent(&e)) {
+    lean-pathtracer/native/sdl_host.c:173:        case SDL_QUIT: v[0] = 1; break;
+    lean-pathtracer/native/sdl_host.c:174:        case SDL_MOUSEBUTTONDOWN:
+    lean-pathtracer/native/sdl_host.c:175:          dragging = 1; SDL_SetRelativeMouseMode(SDL_TRUE); break;
+    lean-pathtracer/native/sdl_host.c:176:        case SDL_MOUSEBUTTONUP:
+    lean-pathtracer/native/sdl_host.c:177:          dragging = 0; SDL_SetRelativeMouseMode(SDL_FALSE); break;
+    lean-pathtracer/native/sdl_host.c:178:        case SDL_MOUSEMOTION:
+    lean-pathtracer/native/sdl_host.c:181:        case SDL_KEYDOWN:
+    lean-pathtracer/native/sdl_host.c:182:          switch (e.key.keysym.sym) {
+    lean-pathtracer/native/sdl_host.c:198:    const uint8_t *k = SDL_GetKeyboardState(NULL);
+    lean-pathtracer/native/sdl_host.c:199:    v[1] = (double)k[SDL_SCANCODE_W] - k[SDL_SCANCODE_S];
+    lean-pathtracer/native/sdl_host.c:200:    v[2] = (double)k[SDL_SCANCODE_D] - k[SDL_SCANCODE_A];
+    lean-pathtracer/native/sdl_host.c:201:    v[3] = (double)k[SDL_SCANCODE_E] - k[SDL_SCANCODE_Q];
+    lean-pathtracer/native/sdl_host.c:202:    v[4] += 12.0 * ((double)k[SDL_SCANCODE_RIGHT] - k[SDL_SCANCODE_LEFT]);
+    lean-pathtracer/native/sdl_host.c:203:    v[5] += 12.0 * ((double)k[SDL_SCANCODE_DOWN] - k[SDL_SCANCODE_UP]);
+    lean-pathtracer/native/sdl_host.c:204:    v[9] = (double)(k[SDL_SCANCODE_LSHIFT] || k[SDL_SCANCODE_RSHIFT]);
+    lean-pathtracer/native/sdl_host.c:209:  SDL_Quit();
+    lean-pathtracer/native/native.m:1:// Native glue for the Lean host: SDL2 window/input, Metal compute backend,
+    lean-pathtracer/native/native.m:17:static SDL_Window* g_win; static SDL_Renderer* g_ren; static SDL_Texture* g_tex;
+    lean-pathtracer/native/native.m:21:  if (SDL_Init(SDL_INIT_VIDEO) != 0) return io_err(SDL_GetError());
+    lean-pathtracer/native/native.m:23:  g_win = SDL_CreateWindow(lean_string_cstr(title), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+    lean-pathtracer/native/native.m:24:                           (int)(w * scale), (int)(h * scale), SDL_WINDOW_ALLOW_HIGHDPI);
+    lean-pathtracer/native/native.m:25:  if (!g_win) return io_err(SDL_GetError());
+    lean-pathtracer/native/native.m:26:  SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");
+    lean-pathtracer/native/native.m:27:  g_ren = SDL_CreateRenderer(g_win, -1, SDL_RENDERER_ACCELERATED);  // no vsync: uncapped fps
+    lean-pathtracer/native/native.m:28:  if (!g_ren) return io_err(SDL_GetError());
+    lean-pathtracer/native/native.m:29:  g_tex = SDL_CreateTexture(g_ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, g_w, g_h);
+    lean-pathtracer/native/native.m:33:lean_obj_res pt_set_title(b_lean_obj_arg s) { SDL_SetWindowTitle(g_win, lean_string_cstr(s)); return io_unit(); }
+    lean-pathtracer/native/native.m:35:static void present(const void* rgba) {
+    lean-pathtracer/native/native.m:36:  SDL_UpdateTexture(g_tex, NULL, rgba, g_w * 4);
+    lean-pathtracer/native/native.m:37:  SDL_RenderCopy(g_ren, g_tex, NULL, NULL);
+    lean-pathtracer/native/native.m:38:  SDL_RenderPresent(g_ren);
+    lean-pathtracer/native/native.m:41:lean_obj_res pt_present_rgba(b_lean_obj_arg bytes) {
+    lean-pathtracer/native/native.m:42:  if (lean_sarray_size(bytes) >= (size_t)g_w * g_h * 4) present(lean_sarray_cptr(bytes));
+    lean-pathtracer/native/native.m:51:  SDL_Event e;
+    lean-pathtracer/native/native.m:52:  while (SDL_PollEvent(&e)) {
+    lean-pathtracer/native/native.m:54:      case SDL_QUIT: v[0] = 1; break;
+    lean-pathtracer/native/native.m:55:      case SDL_MOUSEBUTTONDOWN: dragging = 1; SDL_SetRelativeMouseMode(SDL_TRUE); break;
+    lean-pathtracer/native/native.m:56:      case SDL_MOUSEBUTTONUP: dragging = 0; SDL_SetRelativeMouseMode(SDL_FALSE); break;
+    lean-pathtracer/native/native.m:57:      case SDL_MOUSEMOTION: if (dragging) { v[4] += e.motion.xrel; v[5] += e.motion.yrel; } break;
+    lean-pathtracer/native/native.m:58:      case SDL_KEYDOWN:
+    lean-pathtracer/native/native.m:59:        switch (e.key.keysym.sym) {
+    lean-pathtracer/native/native.m:71:  const Uint8* k = SDL_GetKeyboardState(NULL);
+    lean-pathtracer/native/native.m:72:  v[1] = (double)k[SDL_SCANCODE_W] - k[SDL_SCANCODE_S];
+    lean-pathtracer/native/native.m:73:  v[2] = (double)k[SDL_SCANCODE_D] - k[SDL_SCANCODE_A];
+    lean-pathtracer/native/native.m:74:  v[3] = (double)k[SDL_SCANCODE_E] - k[SDL_SCANCODE_Q];
+    lean-pathtracer/native/native.m:75:  v[4] += 12.0 * ((double)k[SDL_SCANCODE_RIGHT] - k[SDL_SCANCODE_LEFT]);
+    lean-pathtracer/native/native.m:76:  v[5] += 12.0 * ((double)k[SDL_SCANCODE_DOWN] - k[SDL_SCANCODE_UP]);
+    lean-pathtracer/native/native.m:77:  v[9] = k[SDL_SCANCODE_LSHIFT] || k[SDL_SCANCODE_RSHIFT];
+    lean-pathtracer/native/native.m:166:lean_obj_res pt_present_metal(void) { present(mb_output()); return io_unit(); }
+    lean-pathtracer/native/native.m:312:lean_obj_res pt_present_c(void) { present(g_cout); return io_unit(); }
+    ✓ • 0ms
+
+## Activity
+
+    $ sed -n '165,210p' lean-pathtracer/native/sdl_host.c; sed -n '1,100p' lean-pathtracer/PathTracer/Host.lean
+        SDL_UpdateTexture(g_tex, NULL, frame, g_w * 4);
+        SDL_RenderCopy(g_ren, g_tex, NULL, NULL);
+        SDL_RenderPresent(g_ren);
+    
+        double v[12] = {0};
+        SDL_Event e;
+        while (SDL_PollEvent(&e)) {
+          switch (e.type) {
+            case SDL_QUIT: v[0] = 1; break;
+            case SDL_MOUSEBUTTONDOWN:
+              dragging = 1; SDL_SetRelativeMouseMode(SDL_TRUE); break;
+            case SDL_MOUSEBUTTONUP:
+              dragging = 0; SDL_SetRelativeMouseMode(SDL_FALSE); break;
+            case SDL_MOUSEMOTION:
+              if (dragging) { v[4] += e.motion.xrel; v[5] += e.motion.yrel; }
+              break;
+            case SDL_KEYDOWN:
+              switch (e.key.keysym.sym) {
+                case SDLK_ESCAPE: v[0] = 1; break;
+                case SDLK_1: v[6] = 1; break;
+                case SDLK_2: v[6] = 2; break;
+                case SDLK_3: v[6] = 3; break;
+                case SDLK_RIGHTBRACKET: v[7] += 1; break;
+                case SDLK_LEFTBRACKET: v[7] -= 1; break;
+                case SDLK_r: v[8] = 1; break;
+                case SDLK_p: v[10] = 1; break;   // pause / resume animation
+                case SDLK_l: v[11] = 1; break;   // toggle RIS light sampling
+                default: break;
+              }
+              break;
+            default: break;
+          }
+        }
+        const uint8_t *k = SDL_GetKeyboardState(NULL);
+        v[1] = (double)k[SDL_SCANCODE_W] - k[SDL_SCANCODE_S];
+        v[2] = (double)k[SDL_SCANCODE_D] - k[SDL_SCANCODE_A];
+        v[3] = (double)k[SDL_SCANCODE_E] - k[SDL_SCANCODE_Q];
+        v[4] += 12.0 * ((double)k[SDL_SCANCODE_RIGHT] - k[SDL_SCANCODE_LEFT]);
+        v[5] += 12.0 * ((double)k[SDL_SCANCODE_DOWN] - k[SDL_SCANCODE_UP]);
+        v[9] = (double)(k[SDL_SCANCODE_LSHIFT] || k[SDL_SCANCODE_RSHIFT]);
+        printf("%g %g %g %g %g %g %g %g %g %g %g %g\n",
+               v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10], v[11]);
+      }
+      free(g_px);
+      SDL_Quit();
+      return 0;
+    /-! SDL host subprocess client.
+    
+    The window lives in `sdl-host` (a plain C program whose `main` runs on the
+    true OS main thread, which SDL2/Cocoa requires). Lean spawns it and drives it
+    over pipes; see `native/sdl_host.c` for the protocol. -/
+    
+    namespace PathTracer.Host
+    
+    /-- Read exactly `n` bytes (a single `Handle.read` may return short). -/
+    def readExactly (h : IO.FS.Handle) (n : Nat) : IO ByteArray := do
+      let mut out := ByteArray.emptyWithCapacity n
+      while out.size < n do
+        let chunk ← h.read ((n - out.size).toUSize)
+        if chunk.isEmpty then
+          throw (IO.userError "sdl-host closed the pipe")
+        out := out ++ chunk
+      return out
+    
+    /-- Write all of `buf` in bounded chunks (pipes take short writes). -/
+    def writeAll (h : IO.FS.Handle) (buf : ByteArray) : IO Unit := do
+      let mut off := 0
+      while off < buf.size do
+        let step := min 32768 (buf.size - off)
+        h.write (buf.extract off (off + step))
+        off := off + step
+    
+    /-- Read one `'\n'`-terminated line. -/
+    def readLine (h : IO.FS.Handle) : IO String := do
+      let mut bs := ByteArray.empty
+      while true do
+        let c ← readExactly h 1
+        if c[0]! == '\n'.toNat.toUInt8 then break
+        bs := bs.push c[0]!
+      return String.fromUTF8! bs
+    
+    /-- Parse one host number. The host only ever sends integral values (`%g`). -/
+    def parseNum (s : String) : Float :=
+      let head := (s.splitOn ".").head?.getD s
+      match head.toInt? with
+      | some i => i.toFloat
+      | none => 0
+    
+    /-- The 10-float input snapshot, mirroring `FFI.poll`'s layout. -/
+    def zeroInput : FloatArray :=
+      FloatArray.mk (Array.replicate 12 0)
+    
+    def parseInput (line : String) : FloatArray :=
+      let nums := (line.splitOn " ").map parseNum
+      FloatArray.mk ((Array.range 12).map fun i => nums[i]?.getD 0)
+    
+    /-- The directory holding this executable (`.lake/build/bin`), found via `IO.appPath`
+    so the viewer works no matter which directory it is launched from. -/
+    def binDir : IO System.FilePath := do
+      return (← IO.appPath).parent.getD "."
+    
+    /-- A project file such as `native/kernel.metal`: looked up relative to the project
+    root (`bin/../../..`), falling back to the current directory. -/
+    def projectFile (rel : System.FilePath) : IO System.FilePath := do
+      let root := (← binDir) / ".." / ".." / ".."
+      let p := root / rel
+      return if ← p.pathExists then p else rel
+    
+    structure Session where
+      stdin : IO.FS.Handle
+      stdout : IO.FS.Handle
+    
+    /-- Spawn the `sdl-host` window helper, which `lake build` puts next to this executable. -/
+    def spawn (w h scale : Nat) (title : String) : IO Session := do
+      let host := (← binDir) / "sdl-host"
+      unless (← host.pathExists) do
+        throw (IO.userError s!"sdl-host missing at {host}; run `lake build` in lean-pathtracer/")
+      let child ← IO.Process.spawn { cmd := host.toString, args := #[toString w, toString h, toString scale, title], stdin := .piped, stdout := .piped, stderr := .inherit }
+      return ⟨child.stdin, child.stdout⟩
+    
+    /-- Present one RGBA frame; the host replies with the next input snapshot. -/
+    def present (s : Session) (img : ByteArray) : IO FloatArray := do
+      let mut msg := ByteArray.emptyWithCapacity (1 + img.size)
+      msg := msg.push 'F'.toNat.toUInt8
+      msg := msg ++ img
+      writeAll s.stdin msg
+      s.stdin.flush   -- Lean handles are buffered: without this the frame never leaves and both sides deadlock
+      return parseInput (← readLine s.stdout)
+    
+    /-- Little-endian encoders for the binary messages. -/
+    def pushU32 (b : ByteArray) (x : UInt32) : ByteArray :=
+      b.push x.toUInt8 |>.push (x >>> 8).toUInt8 |>.push (x >>> 16).toUInt8 |>.push (x >>> 24).toUInt8
+    
+    def pushF32 (b : ByteArray) (x : Float) : ByteArray := pushU32 b x.toFloat32.toBits
+    
+    /-- Initialize the host's in-process Metal backend (kernel source + scene, once). -/
+    def metalInit (s : Session) (src : String) (scene : FloatArray) : IO Unit := do
+      let bs := src.toUTF8
+      let mut msg := pushU32 (ByteArray.empty.push 'I'.toNat.toUInt8) bs.size.toUInt32
+      msg := msg ++ bs
+      msg := pushU32 msg (scene.size / 20).toUInt32
+      for x in scene do
+        msg := pushF32 msg x
+      writeAll s.stdin msg
+      s.stdin.flush
+      let reply ← readLine s.stdout
+    ✓ • 0ms
+
+## Activity
+
+    file changes: Completed · 1 changes
+    Update { move_path: None }: /Users/jv/projects/agent-lab/lean-pathtracer/native/sdl_host.c
+    @@ -168,3 +168,3 @@
+     
+    -    double v[12] = {0};
+    +    double v[13] = {0};
+         SDL_Event e;
+    @@ -191,2 +191,4 @@
+                 case SDLK_l: v[11] = 1; break;   // toggle RIS light sampling
+    +            case SDLK_EQUALS: case SDLK_PLUS: v[12] = 1; break; // increase path depth
+    +            case SDLK_MINUS: v[12] = -1; break; // decrease path depth
+                 default: break;
+    @@ -204,4 +206,4 @@
+         v[9] = (double)(k[SDL_SCANCODE_LSHIFT] || k[SDL_SCANCODE_RSHIFT]);
+    -    printf("%g %g %g %g %g %g %g %g %g %g %g %g\n",
+    -           v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10], v[11]);
+    +    printf("%g %g %g %g %g %g %g %g %g %g %g %g %g\n",
+    +           v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10], v[11], v[12]);
+       }
+
+## Activity
+
+    file changes: Completed · 1 changes
+    Update { move_path: None }: /Users/jv/projects/agent-lab/lean-pathtracer/PathTracer/Host.lean
+    @@ -44,3 +44,3 @@
+     def zeroInput : FloatArray :=
+    -  FloatArray.mk (Array.replicate 12 0)
+    +  FloatArray.mk (Array.replicate 13 0)
+     
+    @@ -48,3 +48,3 @@
+       let nums := (line.splitOn " ").map parseNum
+    -  FloatArray.mk ((Array.range 12).map fun i => nums[i]?.getD 0)
+    +  FloatArray.mk ((Array.range 13).map fun i => nums[i]?.getD 0)
+     
+
+## Activity
+
+    file changes: Completed · 1 changes
+    Update { move_path: None }: /Users/jv/projects/agent-lab/lean-pathtracer/PathTracer/App.lean
+    @@ -120,2 +120,3 @@
+       let mut spp := 1
+    +  let mut liveDepth := bounceDepth
+       let mut autoSpp := true    -- Metal: adapt spp/frame to hold ~60 fps (more samples per frame = less early noise)
+    @@ -144,2 +145,7 @@
+         let sppD := inp[7]!
+    +    if inp[12]! != 0 then
+    +      liveDepth := (liveDepth.toInt32 + inp[12]!.toInt32).toUInt32
+    +      liveDepth := max 1 (min 16 liveDepth)
+    +      accum := 0
+    +      samples := 0
+         if sppD != 0 then autoSpp := false
+    @@ -192,6 +198,6 @@
+           -- render + present happen in the host; counted as render time
+    -      inp ← Host.metalFrame host camBuf accum.toUInt32 seed.toUInt32 spp.toUInt32 bounceDepth clampMax
+    +      inp ← Host.metalFrame host camBuf accum.toUInt32 seed.toUInt32 spp.toUInt32 liveDepth clampMax
+             (if animating then 32 else 0)
+         else if backend == .c then
+    -      cRender camBuf accum.toUInt32 seed.toUInt32 spp.toUInt32 bounceDepth
+    +      cRender camBuf accum.toUInt32 seed.toUInt32 spp.toUInt32 liveDepth
+         let t1 ← IO.monoNanosNow
+
+## Activity
+
+    $ lake build
+    ✔ [19/28] Built PathTracer.Host (419ms)
+    ✔ [21/28] Built PathTracer.Host:c.o (595ms)
+    ✔ [25/31] Built PathTracer.App (1.1s)
+    ✔ [27/31] Built Main (374ms)
+    ✔ [29/31] Built Main:c.o (187ms)
+    ✔ [30/31] Built PathTracer.App:c.o (1.5s)
+    ✔ [31/31] Built pathtracer:exe (376ms)
+    Build completed successfully (31 jobs).
+    ✓ • 7.44s
+
+## Assistant
+
+I added live bounce depth control in the viewer. Press **+** to increase it or **−** to decrease it; changes reset accumulation so the image converges again at the new setting. Depth stays between 1 and 16.
+
+This is keyboard control, not a graphical overlay panel yet. I haven’t added controls for light-side bounces, wavelength, or grating parameters, and the tracer still doesn’t implement bidirectional paths. The project builds with the new controls.
