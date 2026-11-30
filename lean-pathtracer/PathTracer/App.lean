@@ -406,7 +406,10 @@ def check (w h spp : Nat) (tol : Float) (skipMetal : Bool := false) (useNee : Bo
       let camBuf := cam.toBuffer (w.toFloat / h.toFloat)
       let mut m : ByteArray := ByteArray.empty
       if hasMetal then
-        metalRender camBuf 0 7 spp.toUInt32 maxDepth 0
+        -- chunks of 8 spp: one long dispatch can trip the macOS GPU watchdog under load
+        -- (partially rendered image → false "disagree"); accum index = chunk, distinct seeds
+        for c in [0:(spp + 7) / 8] do
+          metalRender camBuf c.toUInt32 (7 + 1000 * c).toUInt32 (min 8 (spp - 8 * c)).toUInt32 maxDepth 0
         m := ← readRGBA 1
       cRender camBuf 0 7 spp.toUInt32 maxDepth
       let c ← readRGBA 2
