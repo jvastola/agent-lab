@@ -68,3 +68,9 @@ H119	Metal BVH removes the linear per-object cost (>= 5x on large scenes)	main	P
 H120	One consolidated demo mode switches the six demo scenes live (N/B), with per-scene presets	worker-H120	CONFIRMED	yes	validate/H120.sh
 H121	Metal coplanar light grid (port of H39)	haiku	CONFIRMED	yes	validate/H121.sh
 H46	Temporal reprojection of the accumulation buffer under camera motion (>= 1.5x rmse)	worker	PARTIAL	yes	validate/H46.sh
+H125	Power-proportional alias-table light selection beats uniform NEE/RIS source on many-light scenes	unassigned	PROPOSED	yes	validate/H125.sh
+H126	Spatial hash-grid radiance cache cuts rays per pixel at equal quality (paths end after 1-2 bounces)	unassigned	PROPOSED	yes	validate/H126.sh
+H127	Fixed a-trous denoiser (miss pixels, luminance term) gives >= 2x rmse cut at 4 spp with <= 3 levels bias	unassigned	PROPOSED	yes	validate/H127.sh
+H128	Fractional pixel tracing (25-50% of pixels per frame) + reprojection matches full tracing at 2x fewer rays	unassigned	PROPOSED	yes	validate/H128.sh
+H129	Software sort of secondary rays by hit material (SER analog) reduces divergence enough to pay on M1	unassigned	PROPOSED	yes	validate/H129.sh
+H130	Path guiding improves the optics scene's caustics at equal time (with light tracing, H101)	unassigned	PROPOSED	yes	validate/H130.sh

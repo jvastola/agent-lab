@@ -268,3 +268,31 @@ G-buffer layout and index math in bounds (as `Scene.get`); reprojection lookups 
 explicitly rejected; ReSTIR combination weights summing to 1 (provable algebra on the weight
 formulas); the `Transport` counting rule extended to "analytic direct + stochastic shadow + cache
 lookup", so no light path is counted twice or dropped when stages hand off.
+
+## 9. Gap analysis vs state-of-the-art real-time path tracing (2026-11-29)
+
+Source: a SOTA summary the user supplied (RTX 40/50-series games, an NVIDIA reference path
+tracer, production renderers). Its specific benchmark numbers were not independently verified here.
+Hardware context: M1 7-core GPU ≈ 2.6 TFLOPS with **no hardware ray tracing** (software
+traversal), vs ≈ 80 TFLOPS + RT cores on an RTX 4090. Absolute fps are not comparable; the
+techniques and efficiency per ray are.
+
+| SOTA technique | What it does | Our status | Next step (hypothesis) |
+|---|---|---|---|
+| Low spp + neural upscaling (DLSS) | Render 25–50% of pixels, reconstruct | **MetalFX spatial + temporal merged** (H50 partial: mse 1.7–2.4x better at equal spp; timing unconfirmed) | Viewer toggle; quiet-GPU timing run |
+| Frame generation | Interpolate extra displayed frames from motion vectors | Not started; the motion vectors it needs now exist (H50 aux outputs) | **H60**: MetalFX frame interpolation (macOS 26) |
+| ReSTIR (spatiotemporal reservoirs) | Reuse light samples across pixels/frames | RIS merged (1.5–2.7x). Spatial reuse **refuted twice** here (H42 biased, H123 unbiased but 0.85x): plain RIS already wins with ≤ 128 lights | Revisit only with thousands of lights; temporal reuse (H85) |
+| NEE with alias tables (NEE-AT) | Pick lights ∝ power in O(1) | Lights picked **uniformly** | **H125**: power-proportional alias table for NEE and as RIS's source pdf |
+| Spatial hash radiance cache (SHaRC) | Cache indirect light in a hash grid, end paths early | Designed (H41), parked for animation; dependency tracking (H38c) now exists to invalidate it | **H126**: hash-grid cache, paths end after 1–2 bounces; fewer rays per pixel |
+| Ray reconstruction / denoising | Learned or filtered reconstruction from 1 spp | À-trous denoiser **refuted** (H43: 22-level bias, 80 ms), most likely a bug | **H127**: debug H43 (miss pixels, luminance term), then demodulated-albedo SVGF |
+| Fractional pixel tracing | Trace 25–75% of pixels per frame, fill from history | Not started; reprojection (H46) gives the history | **H128**: checkerboard/stochastic subset + H46 reprojection, 2–4x fewer rays |
+| Shader Execution Reordering (SER) | Hardware sorts rays by material to cut divergence | No Metal/M1 equivalent | **H129**: software wavefront sort by hit material/object; may not pay on M1 |
+| Ray-traced vs rasterized primary visibility | Unified pipelines | Both exist: raster G-buffer (H47/48), ray-cast; raster-first hybrid (H124) in progress | Merge H124 if it validates |
+| BVH / culling | Fast traversal | **BVH (size-gated) + light grid merged** (H119 partial, H121 confirmed 3.9x); SAH builder pending (H122) | Re-validate H122 on a quiet GPU |
+| Path guiding (offline) | Learn where light comes from | Not started | **H130**: guiding for the optics scene's caustics (pairs with light tracing, H101) |
+| Hybrid CPU+GPU execution (offline) | Use both processors | Metal, C and Lean backends exist separately | Not prioritized |
+
+**Ranked next steps for this machine** (expected gain per effort): H125 alias tables (small,
+helps every many-light scene) → H127 denoiser fix (largest perceptual gain at 1–4 spp) → H128
+fractional tracing with reprojection (2–4x fewer rays) → H126 hash-grid cache (fewer bounces) →
+H60 frame interpolation → H129/H130.
