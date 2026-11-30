@@ -37,6 +37,9 @@ target native.o pkg : FilePath := do
   let _hostDep ← inputTextFile <| pkg.dir / "native" / "sdl_host.c"
   let _metalDep ← inputTextFile <| pkg.dir / "native" / "metal_backend.m"
   let _metalHdr ← inputTextFile <| pkg.dir / "native" / "metal_backend.h"
+  let _meshSrc ← inputTextFile <| pkg.dir / "native" / "mesh.c"
+  let _meshHdr ← inputTextFile <| pkg.dir / "native" / "mesh.h"
+  let _anaHdr ← inputTextFile <| pkg.dir / "native" / "analytic_light.h"
   let leanInc := (← getLeanIncludeDir).toString
   let sdk ← getMacSDK
   -- SDL window helper: a plain C program whose main() runs on the true OS

@@ -38,3 +38,8 @@ per-pixel object-ID history reset). -/
 @[extern "pt_read_rgba"] opaque readRGBA (backend : UInt32) : IO ByteArray
 
 end PathTracer.FFI
+
+/-- H49: analytic unshadowed + stochastic shadow ratio in the C backend (0 off, 1 on). -/
+@[extern "pt_c_set_analytic"] opaque cSetAnalytic (v : UInt32) : IO Unit
+/-- H39: coplanar light grid culling in the C backend (0 off, 1 on). -/
+@[extern "pt_c_set_cull"] opaque cSetCull (v : UInt32) : IO Unit

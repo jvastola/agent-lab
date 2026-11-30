@@ -368,3 +368,16 @@ New: `Scene.manyLights n` / `--scene lights<N>`; Metal uniforms gained `ris`, `s
 viewer: L toggles RIS (default on, M=8), per-pixel ID history reset (default on), `temporal` and
 `restir` harnesses. `check` (reference path tracer, RIS off) still passes on both scenes.
 Not done yet: ReSTIR spatial reuse (H37) and temporal reservoir reuse.
+
+## Update (2026-11-29, round 6: parallel workers integrated)
+
+| # | Hypothesis | Result (M1 GPU, main tree) |
+|---|---|---|
+| H58 | LOD DAG cut under monotone error is an exact cover | **CONFIRMED** (Lean proof + checker; abstract numeric interface) |
+| H39 | Coplanar light-grid culling (C) | **CONFIRMED**: lights128 6.9–10.1x faster, byte-identical images |
+| H49 | Analytic unshadowed direct light (C, opt-in) | **CONFIRMED**: 3.2–3.4x efficiency on showcase, bias 0.22; 1.5–1.6x on lights32 |
+| H52 | Tessellated sphere converges to analytic (C meshes + BVH) | **CONFIRMED**: max tile 0.009 at icosphere level 5 |
+| H47/H48 | Raster G-buffer matches ray cast / scales better | **INCONCLUSIVE**: implementation non-deterministic (not merged) |
+| H42 | ReSTIR spatial reuse (biased variant) | **REFUTED**: 0.83x efficiency, bias 6.19 levels (not merged) |
+
+Details: `hypotheses/INTEGRATION_REPORT.md`; reports in `reports/2026-11-29-w{A..E}-*.md`.

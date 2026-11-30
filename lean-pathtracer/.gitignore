@@ -3,3 +3,5 @@ shot_*.ppm
 *.ppm
 *.png
 pathtracerstart.txt
+validate/results/
+.DS_Store

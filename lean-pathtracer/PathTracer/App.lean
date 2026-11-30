@@ -1,3 +1,4 @@
+import PathTracer.Formal
 import PathTracer.Fast
 import PathTracer.FFI
 import PathTracer.Host

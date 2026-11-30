@@ -1,8 +1,66 @@
 id	title	owner	status	needs_gpu	validate
-H47	Raster G-buffer (sphere impostors) matches ray-cast primary hits	wA	PROPOSED	yes	validate/H47.sh
-H48	Raster primary pass cheaper than ray-cast and scales better with object count	wA	PROPOSED	yes	validate/H48.sh
-H52	Tessellated sphere converges to the analytic sphere (C backend)	wB	PROPOSED	no	validate/H52.sh
-H58	LOD DAG cut under monotone error is an exact cover (Lean)	wC	PROPOSED	no	validate/H58.sh
-H42	ReSTIR spatial reuse cuts direct-light rmse further at equal time (Metal)	wD	PROPOSED	yes	validate/H42.sh
-H49	Analytic unshadowed disk lighting + stochastic shadow ratio beats NEE on direct light (C)	wE	PROPOSED	no	validate/H49.sh
-H39	Coplanar light culling removes most light-intersection cost with many lights (C, then Metal)	wE	PROPOSED	no	validate/H39.sh
+H39	Coplanar light culling removes most light-intersection cost with many lights (C, then Metal)	wE	CONFIRMED	no	validate/H39.sh
+H42	ReSTIR spatial reuse cuts direct-light rmse further at equal time (Metal)	wD	REFUTED	yes	validate/H42.sh
+H47	Raster G-buffer (sphere impostors) matches ray-cast primary hits	wA	INCONCLUSIVE	yes	validate/H47.sh
+H48	Raster primary pass cheaper than ray-cast and scales better with object count	wA	INCONCLUSIVE	yes	validate/H48.sh
+H49	Analytic unshadowed disk lighting + stochastic shadow ratio beats NEE on direct light (C)	wE	CONFIRMED	no	validate/H49.sh
+H52	Tessellated sphere converges to the analytic sphere (C backend)	wB	CONFIRMED	no	validate/H52.sh
+H58	LOD DAG cut under monotone error is an exact cover (Lean)	wC	CONFIRMED	no	validate/H58.sh
+H61	Shadow any-hit early exit beats closest-hit	wA	PROPOSED	yes	validate/H61.sh
+H62	G-buffer depth encoding resolves adjacent spheres without z-fighting	wA	PROPOSED	yes	validate/H62.sh
+H63	Impostor quad overdraw bounded by 2x visible pixels	wA	PROPOSED	yes	validate/H63.sh
+H64	ID-only visibility buffer plus resolve within 1.2x of full G-buffer raster	wA	PROPOSED	yes	validate/H64.sh
+H65	G-buffer reprojection keeps moving-camera error within 1.5x of static	wA	PROPOSED	yes	validate/H65.sh
+H66	Half-res G-buffer raster plus nearest upsample at least 2x faster	wA	PROPOSED	yes	validate/H66.sh
+H67	CPU software raster beats CPU ray-cast loop above ~500 primitives	wA	PROPOSED	no	validate/H67.sh
+H68	G-buffer normals match ray-cast baseline off silhouettes	wA	PROPOSED	yes	validate/H68.sh
+H69	Metal port of mesh BVH traversal matches C (tile means)	wB	PROPOSED	yes	validate/H69.sh
+H70	BVH build time scales ~linearithmically, <= 25 ms at 20480 tris	wB	PROPOSED	no	validate/H70.sh
+H71	Mesh-L5 render overhead <= 2x analytic at 160x90x64	wB	PROPOSED	no	validate/H71.sh
+H72	C shadow-ray traversal exactly matches brute force	wB	PROPOSED	no	validate/H72.sh
+H73	Smooth normals converge; flat facets stall above 1.5 at L5	wB	PROPOSED	no	validate/H73.sh
+H74	Tessellated orbiting ball tracks analytic across frames	wB	PROPOSED	no	validate/H74.sh
+H75	Two simultaneous mesh slots render without interference	wB	PROPOSED	no	validate/H75.sh
+H76	Mirror mesh material matches analytic mirror ball	wB	PROPOSED	no	validate/H76.sh
+H77	Real clusterlod DAG export passes the exact-cover checker	wC	PROPOSED	no	validate/H77.sh
+H78	Meshlet cone+sphere pre-pass cuts frame time	wC	PROPOSED	yes	validate/H78.sh
+H79	ReSTIR MIS-weight assert catches drift	wC	PROPOSED	no	validate/H79.sh
+H80	Visibility buffer matches ray-cast primaries	wC	PROPOSED	yes	validate/H80.sh
+H81	CPU software rasterizer matches visibility buffer	wC	PROPOSED	no	validate/H81.sh
+H82	Coarse-cut secondaries add <1 level of bias	wC	PROPOSED	yes	validate/H82.sh
+H83	Streaming keeps peak memory flat at 10x geometry	wC	PROPOSED	yes	validate/H83.sh
+H84	MetalFX upscale preserves check-grade quality	wC	PROPOSED	yes	validate/H84.sh
+H85	Temporal reservoir reuse across frames cuts animated-sequence rmse at equal time (Metal)	wD	PROPOSED	yes	validate/H85.sh
+H86	Pairwise-MIS spatial merge is unbiased within check tolerance (Metal)	wD	PROPOSED	yes	validate/H86.sh
+H87	Adaptive neighbor radius by depth similarity keeps bias flat on grazing angles (Metal)	wD	PROPOSED	yes	validate/H87.sh
+H88	Reusing reservoirs for the 2nd diffuse bounce halves indirect noise at equal time (Metal)	wD	PROPOSED	yes	validate/H88.sh
+H89	Spatial reuse with RIS M=4 matches RIS M=16 quality at lower frame cost (Metal)	wD	PROPOSED	yes	validate/H89.sh
+H90	Light-grid culling removes the many-light intersection bottleneck (Metal)	wD	PROPOSED	yes	validate/H90.sh
+H91	Any-hit early-exit shadow rays beat closest-hit at equal bias (C, then Metal)	wD	PROPOSED	no	validate/H91.sh
+H92	Spatial-reuse similarity gate on albedo as well as normal/depth removes color-bleed bias (Metal)	wD	PROPOSED	yes	validate/H92.sh
+H93	Control-variate analytic direct is unbiased with ratio-like variance	wE	PROPOSED	no	validate/H93.sh
+H94	H39 grid ported to Metal speeds lights128 GPU frames	wE	PROPOSED	yes	validate/H94.sh
+H95	Octagon-to-16-gon refinement moves the image negligibly	wE	PROPOSED	no	validate/H95.sh
+H96	Exhaustive analytic keeps winning at full path depth	wE	PROPOSED	no	validate/H96.sh
+H97	Single-pick analytic beats NEE on lights32	wE	PROPOSED	no	validate/H97.sh
+H98	More shadow samples cut penumbra error at sublinear cost	wE	PROPOSED	no	validate/H98.sh
+H99	H39 grid overhead is negligible on few-light scenes	wE	PROPOSED	no	validate/H99.sh
+H100	Pure-Lean form factor matches the C form factor	wE	PROPOSED	no	validate/H100.sh
+H101	Unidirectional path tracing cannot render a laser spot; light tracing can	unassigned	PROPOSED	no	validate/H101.sh
+H102	Bidirectional path tracing (BDPT) with MIS beats path tracing on caustics	unassigned	PROPOSED	no	validate/H102.sh
+H103	Separate camera-depth and light-depth controls are exactly BDPT's (s,t) limits	unassigned	PROPOSED	no	validate/H103.sh
+H104	Refraction (Snell + Fresnel) reproduces thin-lens focal length	unassigned	PROPOSED	no	validate/H104.sh
+H105	Sphere-cap primitive makes convex vs concave mirrors distinguishable and correct	unassigned	PROPOSED	no	validate/H105.sh
+H106	Grating order directions match the grating equation for every order and wavelength	unassigned	PROPOSED	no	validate/H106.sh
+H107	Spectral (hero-wavelength) tracing is needed for dispersion; RGB cannot show a grating rainbow	unassigned	PROPOSED	no	validate/H107.sh
+H108	Pancake lens throughput needs polarization; ideal components give at most 25%	unassigned	PROPOSED	no	validate/H108.sh
+H109	Waveguide total internal reflection and pupil replication are captured by geometric optics	unassigned	PROPOSED	no	validate/H109.sh
+H110	Geometric optics cannot predict grating efficiency; a per-order efficiency table bridges it	unassigned	PROPOSED	no	validate/H110.sh
+H111	EUV mirror chains: throughput is the product of angle-dependent multilayer reflectivities	unassigned	PROPOSED	no	validate/H111.sh
+H112	Passive optics conserve energy: a Lean theorem over an ordered field, a runtime check over Float	unassigned	PROPOSED	no	validate/H112.sh
+H113	Paraxial ABCD matrices: Lean-proven determinant and composition, matched by the tracer	unassigned	PROPOSED	no	validate/H113.sh
+H114	A beam-path overlay identifies every optical element and the hit order	unassigned	PROPOSED	yes	validate/H114.sh
+H115	A live parameter overlay adds < 0.5 ms per frame	unassigned	PROPOSED	yes	validate/H115.sh
+H116	Optics kernels agree across backends like the renderer does	unassigned	PROPOSED	yes	validate/H116.sh
+H117	Real-time mode stays within a per-scene error budget of the reference pipeline	unassigned	PROPOSED	yes	validate/H117.sh
+H118	Each real-time approximation can be disabled and its measured bias matches its declared contract	unassigned	PROPOSED	yes	validate/H118.sh

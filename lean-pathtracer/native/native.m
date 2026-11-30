@@ -7,6 +7,8 @@
 #include <string.h>
 #import <Metal/Metal.h>
 #include "metal_backend.h"
+#include "mesh.h"
+#include "analytic_light.h"
 
 static lean_obj_res io_unit(void) { return lean_io_result_mk_ok(lean_box(0)); }
 static lean_obj_res io_err(const char* msg) {
@@ -89,8 +91,18 @@ static Prim* g_scene; static uint32_t g_count; static int g_rw, g_rh;
 static float g_hist = 0;  // accumulation history cap in samples (0 = unlimited)
 static uint32_t g_nlights = 0;  // NEE: the scene lists its lights first; NEE picks one uniformly
 static int g_no_nee = 0;  // 1 disables NEE in C and Metal (Transport: countNextHit false .diffuse = true)
+static int g_analytic = 0;  // H49: analytic unshadowed + stochastic shadow ratio (C only, default off)
+static int g_cull = 0;      // H39: coplanar light grid culling (C only, default off)
 
 lean_obj_res pt_set_history(double samples) { g_hist = (float)samples; mb_set_history((float)samples); return io_unit(); }
+// ---- H39: coplanar ceiling-light grid ----
+static float g_ln[3]; static float g_lD;
+static int g_lcoplanar = 0;  // # prefix lights in the coplanar set (0 = none: plain loops)
+static int g_lnx = 0, g_lnz = 0;
+static float g_lx0 = 0, g_lz0 = 0, g_lcx = 1, g_lcz = 1;
+static int *g_lstart = 0;    // (nx*nz+1) prefix sums over cells
+static int *g_llist = 0;     // coplanar light indices per cell
+static void h39_build(void);
 static void load_scene(b_lean_obj_arg scene);
 lean_obj_res pt_c_set_scene(b_lean_obj_arg scene) { load_scene(scene); return io_unit(); }
 
@@ -119,6 +131,10 @@ lean_obj_res pt_metal_set_movers(b_lean_obj_arg b) {
 
 lean_obj_res pt_set_no_nee(uint32_t v) { g_no_nee = v ? 1 : 0; mb_set_nee(!g_no_nee); return io_unit(); }
 
+// H49/H39 flags (C backend only).
+lean_obj_res pt_c_set_analytic(uint32_t v) { g_analytic = v ? 1 : 0; return io_unit(); }
+lean_obj_res pt_c_set_cull(uint32_t v) { g_cull = v ? 1 : 0; return io_unit(); }
+
 static void load_scene(b_lean_obj_arg scene) {
   size_t n = lean_sarray_size(scene);
   double* src = lean_float_array_cptr(scene);
@@ -131,6 +147,68 @@ static void load_scene(b_lean_obj_arg scene) {
   while (g_nlights < g_count && (g_scene[g_nlights].emit[0] != 0 || g_scene[g_nlights].emit[1] != 0 ||
                                  g_scene[g_nlights].emit[2] != 0))
     ++g_nlights;
+  h39_build();
+}
+
+// H39 grid: built when ALL prefix lights are disks sharing one plane.
+// Otherwise g_lcoplanar stays 0 and every loop runs the plain full scan.
+static void h39_build(void) {
+  free(g_lstart); free(g_llist); g_lstart = 0; g_llist = 0;
+  g_lcoplanar = 0; g_lnx = g_lnz = 0;
+  if (g_nlights == 0) return;
+  for (uint32_t k = 0; k < g_nlights; ++k) {
+    if (g_scene[k].a[0] != 2.0f) return;
+    if (k > 0) {
+      if (g_scene[k].n[0] != g_scene[0].n[0] || g_scene[k].n[1] != g_scene[0].n[1] ||
+          g_scene[k].n[2] != g_scene[0].n[2]) return;
+      float d0 = g_scene[0].n[0]*g_scene[0].c[0]+g_scene[0].n[1]*g_scene[0].c[1]+g_scene[0].n[2]*g_scene[0].c[2];
+      float dk = g_scene[k].n[0]*g_scene[k].c[0]+g_scene[k].n[1]*g_scene[k].c[1]+g_scene[k].n[2]*g_scene[k].c[2];
+      if (dk != d0) return;
+    }
+  }
+  g_ln[0] = g_scene[0].n[0]; g_ln[1] = g_scene[0].n[1]; g_ln[2] = g_scene[0].n[2];
+  g_lD = g_ln[0]*g_scene[0].c[0] + g_ln[1]*g_scene[0].c[1] + g_ln[2]*g_scene[0].c[2];
+  float x0 = 1e30f, x1 = -1e30f, z0 = 1e30f, z1 = -1e30f;
+  for (uint32_t k = 0; k < g_nlights; ++k) {
+    float r = g_scene[k].a[2];
+    if (g_scene[k].c[0]-r < x0) x0 = g_scene[k].c[0]-r;
+    if (g_scene[k].c[0]+r > x1) x1 = g_scene[k].c[0]+r;
+    if (g_scene[k].c[2]-r < z0) z0 = g_scene[k].c[2]-r;
+    if (g_scene[k].c[2]+r > z1) z1 = g_scene[k].c[2]+r;
+  }
+  int n = g_nlights <= 1 ? 1 : (g_nlights <= 8 ? 4 : (g_nlights <= 32 ? 8 : 16));
+  g_lnx = n; g_lnz = n; g_lx0 = x0; g_lz0 = z0;
+  g_lcx = (x1-x0)/n + 1e-6f; g_lcz = (z1-z0)/n + 1e-6f;
+  int nc = n*n;
+  int *cnt = calloc((size_t)nc, sizeof(int));
+  if (!cnt) return;
+  for (uint32_t k = 0; k < g_nlights; ++k) {
+    float r = g_scene[k].a[2] + 1e-4f;
+    int ix0 = (int)((g_scene[k].c[0]-r-x0)/g_lcx), ix1 = (int)((g_scene[k].c[0]+r-x0)/g_lcx);
+    int iz0 = (int)((g_scene[k].c[2]-r-z0)/g_lcz), iz1 = (int)((g_scene[k].c[2]+r-z0)/g_lcz);
+    if (ix0 < 0) ix0 = 0; if (iz0 < 0) iz0 = 0;
+    if (ix1 >= n) ix1 = n-1; if (iz1 >= n) iz1 = n-1;
+    for (int iz = iz0; iz <= iz1; ++iz) for (int ix = ix0; ix <= ix1; ++ix) cnt[iz*n+ix]++;
+  }
+  g_lstart = malloc(sizeof(int)*((size_t)nc+1));
+  if (!g_lstart) { free(cnt); return; }
+  g_lstart[0] = 0;
+  for (int c = 0; c < nc; ++c) g_lstart[c+1] = g_lstart[c] + cnt[c];
+  g_llist = malloc(sizeof(int)*(size_t)g_lstart[nc]);
+  if (!g_llist && g_lstart[nc] > 0) { free(cnt); free(g_lstart); g_lstart = 0; return; }
+  for (uint32_t k = 0; k < g_nlights; ++k) {
+    float r = g_scene[k].a[2] + 1e-4f;
+    int ix0 = (int)((g_scene[k].c[0]-r-x0)/g_lcx), ix1 = (int)((g_scene[k].c[0]+r-x0)/g_lcx);
+    int iz0 = (int)((g_scene[k].c[2]-r-z0)/g_lcz), iz1 = (int)((g_scene[k].c[2]+r-z0)/g_lcz);
+    if (ix0 < 0) ix0 = 0; if (iz0 < 0) iz0 = 0;
+    if (ix1 >= n) ix1 = n-1; if (iz1 >= n) iz1 = n-1;
+    for (int iz = iz0; iz <= iz1; ++iz) for (int ix = ix0; ix <= ix1; ++ix) {
+      int c = iz*n+ix;
+      g_llist[g_lstart[c] + (--cnt[c])] = (int)k;
+    }
+  }
+  free(cnt);
+  g_lcoplanar = (int)g_nlights;
 }
 
 static void load_cam(b_lean_obj_arg cam, Cam* c, Uni* u) {
@@ -198,6 +276,51 @@ static inline float c_isect(const Prim* p, const float o[3], const float d[3]) {
   return q[0] * q[0] + q[1] * q[1] + q[2] * q[2] < p->a[2] * p->a[2] ? t : 0;
 }
 
+// H39: closest coplanar-light hit via one plane test + grid lookup.
+// The grid only selects candidates; every candidate goes through the identical
+// c_isect, so results are bit-identical to the full scan.
+static inline void h39_lights(const float o[3], const float d[3], float *best, int *bk) {
+  float denom = g_ln[0]*d[0] + g_ln[1]*d[1] + g_ln[2]*d[2];
+  if (fabsf(denom) < 1e-9f) return;
+  float t = (g_lD - (g_ln[0]*o[0] + g_ln[1]*o[1] + g_ln[2]*o[2])) / denom;
+  if (t <= 1e-3f) return;
+  float qx = o[0] + t*d[0], qz = o[2] + t*d[2];
+  int ix = (int)((qx - g_lx0) / g_lcx), iz = (int)((qz - g_lz0) / g_lcz);
+  if (ix < 0) ix = 0; else if (ix >= g_lnx) ix = g_lnx - 1;
+  if (iz < 0) iz = 0; else if (iz >= g_lnz) iz = g_lnz - 1;
+  int c = iz * g_lnx + ix;
+  for (int e = g_lstart[c]; e < g_lstart[c+1]; ++e) {
+    uint32_t k = (uint32_t)g_llist[e];
+    float tt = c_isect(&g_scene[k], o, d);
+    if (tt > 0 && tt < *best) { *best = tt; *bk = (int)k; }
+  }
+}
+
+// H39: shadow test (1 = occluded before dist). Non-lights scanned with early
+// exit, coplanar lights via the grid; boolean-identical to the full scan.
+static inline int h39_shadowed(const float o[3], const float wd[3], float dist, uint32_t count) {
+  float lim = dist - 1e-3f;
+  for (uint32_t k = (uint32_t)g_lcoplanar; k < count; ++k) {
+    float t = c_isect(&g_scene[k], o, wd);
+    if (t > 0 && t < lim) return 1;
+  }
+  float denom = g_ln[0]*wd[0] + g_ln[1]*wd[1] + g_ln[2]*wd[2];
+  if (fabsf(denom) < 1e-9f) return 0;
+  float t = (g_lD - (g_ln[0]*o[0] + g_ln[1]*o[1] + g_ln[2]*o[2])) / denom;
+  if (t <= 1e-3f) return 0;
+  float qx = o[0] + t*wd[0], qz = o[2] + t*wd[2];
+  int ix = (int)((qx - g_lx0) / g_lcx), iz = (int)((qz - g_lz0) / g_lcz);
+  if (ix < 0) ix = 0; else if (ix >= g_lnx) ix = g_lnx - 1;
+  if (iz < 0) iz = 0; else if (iz >= g_lnz) iz = g_lnz - 1;
+  int c = iz * g_lnx + ix;
+  for (int e = g_lstart[c]; e < g_lstart[c+1]; ++e) {
+    uint32_t k = (uint32_t)g_llist[e];
+    float tt = c_isect(&g_scene[k], o, wd);
+    if (tt > 0 && tt < lim) return 1;
+  }
+  return 0;
+}
+
 static void c_pixel(const Cam* cam, const Uni* u, uint32_t x, uint32_t y) {
   uint32_t pix = y * u->w + x;
   float sum[3] = {0, 0, 0};
@@ -213,20 +336,34 @@ static void c_pixel(const Cam* cam, const Uni* u, uint32_t x, uint32_t y) {
     float T[3] = {1, 1, 1}, L[3] = {0, 0, 0}; int spec = 1;
     for (uint32_t depth = 0; depth < u->maxDepth; ++depth) {
       float best = 1e30f; int bk = -1;
-      for (uint32_t k = 0; k < u->count; ++k) {
+      uint32_t ks = (g_cull && g_lcoplanar > 0) ? (uint32_t)g_lcoplanar : 0;
+      for (uint32_t k = ks; k < u->count; ++k) {
         float t = c_isect(&g_scene[k], o, d);
         if (t > 0 && t < best) { best = t; bk = (int)k; }
       }
-      if (bk < 0) break;
-      const Prim* p = &g_scene[bk];
+      if (g_cull && g_lcoplanar > 0) h39_lights(o, d, &best, &bk);
+      float meshN[3] = {0, 0, 0}; float meshT = best; // bk -2: mesh wins; no-op without a mesh (wB, H52)
+      if (mesh_hit(o, d, &meshT, meshN)) { best = meshT; bk = -2; }
+      if (bk == -1) break; // miss; bk -2 is a mesh hit, handled below like an analytic primitive
+      const Prim* p = bk >= 0 ? &g_scene[bk] : NULL;
       float hp[3], n[3];
       for (int i = 0; i < 3; ++i) hp[i] = o[i] + best * d[i];
-      for (int i = 0; i < 3; ++i) n[i] = p->a[0] == 0 ? (hp[i] - p->c[i]) / p->a[2] : p->n[i];
+      float mecol[3]; int memir = 0;
+      if (bk == -2) mesh_material(mecol, &memir);
+      for (int i = 0; i < 3; ++i)
+        n[i] = bk >= 0 ? (p->a[0] == 0 ? (hp[i] - p->c[i]) / p->a[2] : p->n[i]) : meshN[i];
       if (n[0] * d[0] + n[1] * d[1] + n[2] * d[2] > 0) for (int i = 0; i < 3; ++i) n[i] = -n[i];
-      for (int i = 0; i < 3; ++i) { if (spec || p->a[1] == 1.0f) L[i] += T[i] * p->emit[i]; T[i] *= p->col[i]; }
+      int isMir = bk >= 0 ? p->a[1] == 1.0f : memir;
+      int emZero = bk >= 0 ? (p->emit[0] == 0 && p->emit[1] == 0 && p->emit[2] == 0) : 1;
+      for (int i = 0; i < 3; ++i) {
+        float em = bk >= 0 ? p->emit[i] : 0.0f;
+        float co = bk >= 0 ? p->col[i] : mecol[i];
+        if (spec || isMir) L[i] += T[i] * em;
+        T[i] *= co;
+      }
       if (T[0] + T[1] + T[2] == 0) break;
       for (int i = 0; i < 3; ++i) o[i] = hp[i] + n[i] * 1e-2f;
-      if (p->a[1] == 1.0f) {
+      if (isMir) {
         float dn = 2 * (d[0] * n[0] + d[1] * n[1] + d[2] * n[2]);
         for (int i = 0; i < 3; ++i) d[i] -= dn * n[i];
         spec = 1;  // NEE can't sample light through a mirror, so the next BSDF hit must count
@@ -235,9 +372,29 @@ static void c_pixel(const Cam* cam, const Uni* u, uint32_t x, uint32_t y) {
         uint32_t b1 = pcg(a2), b2 = pcg(b1), b3 = pcg(b2); rng = b3;
         uint32_t nl = g_no_nee ? 0 : g_nlights;
         spec = nl == 0;  // Transport.countNextHit nee .diffuse = !nee
-        if (nl > 0 && p->emit[0] == 0 && p->emit[1] == 0 && p->emit[2] == 0) {
-          uint32_t li = (uint32_t)(to_unit(b3) * (float)nl);
-          if (li > nl - 1) li = nl - 1;
+        if (nl > 0 && emZero) {
+          // H49 (analytic on): stratified light choice instead of the random
+          // pick: per-pixel phase + round-robin over the in-frame sample
+          // index (distinct lights within a frame even when spp < nl, full
+          // coverage when spp >= nl). Removes light-choice variance at zero
+          // extra cost; unbiased in the spp x rounds mean.
+          uint32_t li;
+          if (g_analytic) {
+            // Per-pixel phase, constant over s within this frame: true
+            // stratification (round-robin light coverage per pixel, distinct
+            // lights within a frame even when spp < nl). Varies per
+            // (seed, accum) so the spp x rounds mean stays unbiased.
+            // (A per-sample phase would just permute a uniform pick and keep
+            // light-choice variance; the phase must be fixed per pixel.)
+            uint32_t off = pcg(pix ^ pcg(u->seed + u->accum * 7919u)) % nl;
+            // Strided round-robin: contiguous blocks would sample a correlated
+            // cluster (adjacent lights share position/hue), so step by S with
+            // gcd(S,nl)=1 to spread the spp picks across all lights.
+            uint32_t S = 7; if (nl % 7 == 0) S = 5; if (nl % 5 == 0) S = 3; if (nl % 3 == 0) S = 1;
+            if (S != 1) { if (nl % S == 0) S = 1; }
+            li = (uint32_t)(((uint64_t)off + (uint64_t)s * S) % nl);
+          }
+          else { li = (uint32_t)(to_unit(b3) * (float)nl); if (li > nl - 1) li = nl - 1; }
           const Prim* q = &g_scene[li];
           float rr = q->a[2] * sqrtf(to_unit(b1));
           float ph = 6.2831853f * to_unit(b2);
@@ -254,14 +411,30 @@ static void c_pixel(const Cam* cam, const Uni* u, uint32_t x, uint32_t y) {
           float cn = (q->n[0] * w[0] + q->n[1] * w[1] + q->n[2] * w[2]) / dist;
           if (cs > 0 && cn < 0) {
             float wd[3] = {w[0] / dist, w[1] / dist, w[2] / dist};
-            float sbest = 0; int shit = 0;
-            for (uint32_t k = 0; k < u->count; ++k) {
-              float t = c_isect(&g_scene[k], o, wd);
-              if (t > 0 && (!shit || t < sbest)) { sbest = t; shit = 1; }
+            int vis;
+            if (g_cull && g_lcoplanar > 0) vis = !h39_shadowed(o, wd, dist, u->count);
+            else {
+              float sbest = 0; int shit = 0;
+              for (uint32_t k = 0; k < u->count; ++k) {
+                float t = c_isect(&g_scene[k], o, wd);
+                if (t > 0 && (!shit || t < sbest)) { sbest = t; shit = 1; }
+              }
+              vis = !shit || sbest >= dist - 1e-3f;
             }
-            if (!shit || sbest >= dist - 1e-3f) {
+            if (vis && mesh_occluded(o, wd, dist - 1e-3f)) vis = 0;  // wB: meshes cast shadows
+            if (vis) {
               // area pdf 1/(pi R^2), BRDF 1/pi, light chosen with prob 1/nl: weight cs*cl*R^2/d^2 * nl
               float g = cs * (-cn) / d2 * q->a[2] * q->a[2] * (float)nl;
+              if (g_analytic) {
+                // H49: same sample, same shadow ray; swap the noisy point
+                // estimate for the closed-form unshadowed irradiance G/pi
+                // (Heitz et al. 2018 ratio with K=1: binary visibility).
+                // G<0 (horizon fail) keeps the classic weight.
+                float G = h49_disk_G(q->c[0], q->c[1], q->c[2],
+                                     q->n[0], q->n[1], q->n[2], q->a[2],
+                                     o[0], o[1], o[2], n[0], n[1], n[2]);
+                if (G >= 0.0f) g = (G / 3.14159265f) * (float)nl;
+              }
               for (int i = 0; i < 3; ++i) L[i] += T[i] * q->emit[i] * g;
             }
           }
@@ -293,6 +466,7 @@ static void c_pixel(const Cam* cam, const Uni* u, uint32_t x, uint32_t y) {
 
 lean_obj_res pt_c_init(b_lean_obj_arg scene, uint32_t w, uint32_t h) {
   load_scene(scene);
+  mesh_clear(); // analytic-only unless the caller sets a mesh afterwards
   g_rw = (int)w; g_rh = (int)h;
   free(g_caccum); free(g_cout);
   g_caccum = calloc((size_t)w * h * 4, sizeof(float));
@@ -318,3 +492,6 @@ lean_obj_res pt_read_rgba(uint32_t backend) {
   if (src) memcpy(lean_sarray_cptr(arr), src, n); else memset(lean_sarray_cptr(arr), 0, n);
   return lean_io_result_mk_ok(arr);
 }
+
+// Triangle-mesh path (C backend only); see native/mesh.h.
+#include "mesh.c"

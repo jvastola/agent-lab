@@ -1,0 +1,19 @@
+id	title	owner	status	needs_gpu	validate
+H101	Unidirectional path tracing cannot render a laser spot; light tracing can	unassigned	PROPOSED	no	validate/H101.sh
+H102	Bidirectional path tracing (BDPT) with MIS beats path tracing on caustics	unassigned	PROPOSED	no	validate/H102.sh
+H103	Separate camera-depth and light-depth controls are exactly BDPT's (s,t) limits	unassigned	PROPOSED	no	validate/H103.sh
+H104	Refraction (Snell + Fresnel) reproduces thin-lens focal length	unassigned	PROPOSED	no	validate/H104.sh
+H105	Sphere-cap primitive makes convex vs concave mirrors distinguishable and correct	unassigned	PROPOSED	no	validate/H105.sh
+H106	Grating order directions match the grating equation for every order and wavelength	unassigned	PROPOSED	no	validate/H106.sh
+H107	Spectral (hero-wavelength) tracing is needed for dispersion; RGB cannot show a grating rainbow	unassigned	PROPOSED	no	validate/H107.sh
+H108	Pancake lens throughput needs polarization; ideal components give at most 25%	unassigned	PROPOSED	no	validate/H108.sh
+H109	Waveguide total internal reflection and pupil replication are captured by geometric optics	unassigned	PROPOSED	no	validate/H109.sh
+H110	Geometric optics cannot predict grating efficiency; a per-order efficiency table bridges it	unassigned	PROPOSED	no	validate/H110.sh
+H111	EUV mirror chains: throughput is the product of angle-dependent multilayer reflectivities	unassigned	PROPOSED	no	validate/H111.sh
+H112	Passive optics conserve energy: a Lean theorem over an ordered field, a runtime check over Float	unassigned	PROPOSED	no	validate/H112.sh
+H113	Paraxial ABCD matrices: Lean-proven determinant and composition, matched by the tracer	unassigned	PROPOSED	no	validate/H113.sh
+H114	A beam-path overlay identifies every optical element and the hit order	unassigned	PROPOSED	yes	validate/H114.sh
+H115	A live parameter overlay adds < 0.5 ms per frame	unassigned	PROPOSED	yes	validate/H115.sh
+H116	Optics kernels agree across backends like the renderer does	unassigned	PROPOSED	yes	validate/H116.sh
+H117	Real-time mode stays within a per-scene error budget of the reference pipeline	unassigned	PROPOSED	yes	validate/H117.sh
+H118	Each real-time approximation can be disabled and its measured bias matches its declared contract	unassigned	PROPOSED	yes	validate/H118.sh

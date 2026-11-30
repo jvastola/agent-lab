@@ -93,14 +93,14 @@ def cornell : Scene := Scene.ofRows [
   sphere (72, 14, 95) 14 (0.75, 0.75, 0.75) (0, 0, 0)
 ]
 
-/-- Showcase scene at time `t` (seconds): three colored ceiling lights and six spheres,
-one of which (orange) orbits the room and bounces. Same box as `cornell`. -/
-def showcase (t : Float := 0) : Scene :=
+/-- Showcase rows (analytic primitives), shared with the mesh variant in `PathTracer.Mesh`
+(`tessShowcase` drops the green ball and renders it as a tessellated mesh instead). -/
+def showcaseRows (t : Float := 0) : List (Vector Float stride) :=
   let orbit := 0.6 * t
   let bx := 50 + 20 * Float.cos orbit
   let bz := 82 + 20 * Float.sin orbit
   let by_ := 7 + 9 * Float.abs (Float.sin (2.2 * t))
-  Scene.ofRows [
+  [
     disk (28, 79.95, 55) (0, -1, 0) 9 (14, 10, 6),     -- warm light
     disk (72, 79.95, 55) (0, -1, 0) 9 (6, 9, 15),      -- cool light
     disk (50, 79.95, 100) (0, -1, 0) 5 (28, 28, 28),   -- small bright white light
@@ -117,6 +117,10 @@ def showcase (t : Float := 0) : Scene :=
     sphere (52, 5, 40) 5 (0.55, 0.3, 0.75) (0, 0, 0),     -- purple
     sphere (bx, by_, bz) 7 (0.9, 0.45, 0.1) (0, 0, 0)     -- orange, moving
   ]
+
+/-- Showcase scene at time `t` (seconds): three colored ceiling lights and six spheres,
+one of which (orange) orbits the room and bounces. Same box as `cornell`. -/
+def showcase (t : Float := 0) : Scene := Scene.ofRows (showcaseRows t)
 
 /-- Hue `h ∈ [0,1)` to a saturated RGB triple (max channel 1). -/
 def hueRGB (h : Float) : Float × Float × Float :=

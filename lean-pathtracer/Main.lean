@@ -1,4 +1,6 @@
+import PathTracer.AnalyticBench
 import PathTracer.App
+import PathTracer.Mesh
 
 open PathTracer
 
@@ -11,7 +13,10 @@ def usage : String := "usage:
   pathtracer temporal [W H]           viewer schedule replay: deterioration + trail tests (H38)
   pathtracer restir [W H]             uniform NEE vs RIS as light count grows (H35/H36)
   pathtracer noise [W H]              early-frame noise vs clamp and spp (viewer quality)
-  pathtracer render [W H SPP] [out.ppm]  original verified offline renderer"
+  pathtracer h49 [W H]                H49: analytic direct light vs NEE, C backend (directBench)
+  pathtracer h39 [W H]                H39: light-grid culling A/B, C backend (lightBench)
+  pathtracer render [W H SPP] [out.ppm]  original verified offline renderer
+  pathtracer h52 [W H SPP]  tessellated-vs-analytic sphere convergence (H52, C backend)"
 
 def main (args : List String) : IO Unit := do
   let nums := args.filterMap String.toNat?
@@ -33,6 +38,9 @@ def main (args : List String) : IO Unit := do
     let code ← App.check (nums[0]?.getD 320) (nums[1]?.getD 180) (nums[2]?.getD 256) 1.5 skipMetal
       (useNee := !args.contains "--no-nee")
     if code != 0 then IO.Process.exit code.toUInt8
+  | some "h52" =>
+    let code ← PathTracer.Mesh.h52 (nums[0]?.getD 320) (nums[1]?.getD 180) (nums[2]?.getD 256)
+    if code != 0 then IO.Process.exit code.toUInt8
   | some "quality" => App.quality (nums[0]?.getD 160) (nums[1]?.getD 90)
   | some "shot" =>
     let sceneName := (args.drop 1).head?.getD "showcase"
@@ -41,6 +49,12 @@ def main (args : List String) : IO Unit := do
   | some "temporal" => App.temporal (nums[0]?.getD 640) (nums[1]?.getD 360)
   | some "restir" => App.restir (nums[0]?.getD 640) (nums[1]?.getD 360)
   | some "noise" => App.noise (nums[0]?.getD 640) (nums[1]?.getD 360)
+  | some "h49" => do
+    let code ← AnalyticBench.directBench (nums[0]?.getD 320) (nums[1]?.getD 180)
+    if code != 0 then IO.Process.exit code.toUInt8
+  | some "h39" => do
+    let code ← AnalyticBench.lightBench (nums[0]?.getD 320) (nums[1]?.getD 180)
+    if code != 0 then IO.Process.exit code.toUInt8
   | some "help" | some "--help" => IO.println usage
   | _ =>
     -- `--frames N`: scripted run that prints fps and a per-stage breakdown, then quits
