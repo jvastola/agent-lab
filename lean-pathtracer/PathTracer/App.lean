@@ -97,24 +97,28 @@ def updateCamera (c : Camera) (inp : FloatArray) (dt : Float) : Camera × Bool :
 with a render / readback / present breakdown, and quits (for measuring the viewer path, H11). -/
 def viewer (w h scale : Nat) (maxFrames : Nat := 0) (sceneName : String := "showcase")
     (bounceDepth : UInt32 := maxDepth) : IO Unit := do
-  -- `showcase` animates (orange ball); P pauses. While animating, C and Metal keep a
-  -- rolling 32-sample history instead of resetting every frame; Lean resets.
-  let animated := sceneName != "cornell"
-  let mut s := sceneNamed sceneName 0
+  -- Demo mode: N / B switch scenes live. Each scene's `demoPreset` sets its RIS candidates,
+  -- whether it animates (P pauses) and the history cap. While animating, C and Metal keep a
+  -- rolling history instead of resetting every frame; Lean resets.
+  let mut curName := sceneName
+  let mut preset := demoPreset sceneName
+  let mut animated := preset.animated
+  let mut s := sceneNamed curName 0
   let mut paused := false
-  let mut ris : Nat := 8      -- RIS candidates for direct light (Metal); L toggles 0 / 8
+  let mut ris : Nat := preset.ris   -- RIS candidates for direct light (Metal); L toggles 0 / preset
   let mut animT : Float := 0
   -- The window lives in the sdl-host helper (plain C, true main thread);
   -- this process only renders and pipes RGBA frames to it.
   let host ← Host.spawn w h scale "Lean path tracer"
   -- Metal renders inside sdl-host, so its frames never cross the pipe (H11).
   Host.metalInit host (← kernelSrc) s.data
-  Host.setOptions host 8 0 1   -- RIS M=8 on, ID history reset on
+  Host.setOptions host preset.ris.toUInt32 0 1   -- RIS on (preset candidates), ID history reset on
   cInit s.data w.toUInt32 h.toUInt32
   IO.println "controls: drag mouse / arrows = look, WASD = move, Q/E = down/up, shift = fast"
   IO.println "          1 = Metal, 2 = C, 3 = pure Lean, [ ] = manual spp per frame, R = reset, Esc = quit"
   IO.println "          Metal picks spp per frame automatically to hold ~60 fps; [ or ] switches to manual"
   IO.println "          P = pause / resume animation, L = toggle RIS light sampling (Metal)"
+  IO.println "          N / B = next / previous demo scene (gallery, spiral, showcase, lights32, optics, cornell)"
   let aspect := w.toFloat / h.toFloat
   let mut cam : Camera := sceneCamera sceneName
   let mut backend := Backend.metal
@@ -144,6 +148,26 @@ def viewer (w h scale : Nat) (maxFrames : Nat := 0) (sceneName : String := "show
     let newBackend := if b == 1 then some Backend.metal else if b == 2 then some .c
       else if b == 3 then some .lean else none
     let sppD := inp[7]!
+    -- N / B: rebuild the scene and send it to Metal (its count may change), restore the
+    -- scene's camera and preset, and start accumulation over.
+    let step : Int := inp[13]!.toInt32.toInt
+    if step != 0 then
+      let n : Int := demoScenes.length
+      let idx : Int := Int.ofNat ((demoScenes.findIdx? (· == curName)).getD demoScenes.length)
+      curName := demoScenes[((idx + step) % n).toNat]!
+      preset := demoPreset curName
+      animated := preset.animated
+      ris := preset.ris
+      cam := sceneCamera curName
+      s := sceneNamed curName animT
+      if backend == .metal then
+        Host.setScene host s.data
+        Host.setMovers host FloatArray.empty
+      else if backend == .c then cSetScene s.data
+      Host.setOptions host ris.toUInt32 0 1
+      Host.setTitle host s!"{curName} | {backend.name}"
+      accum := 0
+      samples := 0
     if inp[12]! != 0 then
       liveDepth := (liveDepth.toInt32 + inp[12]!.toInt32).toUInt32
       liveDepth := max 1 (min 16 liveDepth)
@@ -156,7 +180,7 @@ def viewer (w h scale : Nat) (maxFrames : Nat := 0) (sceneName : String := "show
       accum := 0
       samples := 0
     if inp[11]! > 0 then
-      ris := if ris == 0 then 8 else 0
+      ris := if ris == 0 then preset.ris else 0
       Host.setOptions host ris.toUInt32 0 1
       accum := 0
       samples := 0
@@ -168,7 +192,7 @@ def viewer (w h scale : Nat) (maxFrames : Nat := 0) (sceneName : String := "show
     if animating then
       animT := animT + dt
       let prev := s
-      s := sceneNamed sceneName animT
+      s := sceneNamed curName animT
       if backend == .metal then
         Host.setScene host s.data
         Host.setMovers host (movingBounds prev s)
@@ -177,7 +201,7 @@ def viewer (w h scale : Nat) (maxFrames : Nat := 0) (sceneName : String := "show
         accum := 0      -- Lean backend: no history cap, restart each frame
         samples := 0
     if !animating && backend == .metal then Host.setMovers host FloatArray.empty
-    setHistory (if animating then 32 else 0)
+    setHistory (if animating then preset.history else 0)
     if let some nb := newBackend then
       backend := nb
       if nb != .metal then spp := 1   -- CPU backends: manual, start cheap
@@ -191,14 +215,14 @@ def viewer (w h scale : Nat) (maxFrames : Nat := 0) (sceneName : String := "show
     -- Now the clamp tracks the samples a pixel actually averages, `neff`: clamp = max(2,
     -- 0.05·neff) bounds any single sample's effect on the pixel at ~5% of full white, and
     -- still grows without bound when static, so the image converges (bias → 0).
-    let neff := if animated && !paused then min samples 32 else samples
-    let clampMax : Float := max 2 (0.05 * neff.toFloat)
+    let neff : Float := if animating then min samples.toFloat preset.history else samples.toFloat
+    let clampMax : Float := max 2 (0.05 * neff)
     let camBuf := cam.toBuffer aspect
     let t0 ← IO.monoNanosNow
     if backend == .metal then
       -- render + present happen in the host; counted as render time
       inp ← Host.metalFrame host camBuf accum.toUInt32 seed.toUInt32 spp.toUInt32 liveDepth clampMax
-        (if animating then 32 else 0)
+        (if animating then preset.history else 0)
     else if backend == .c then
       cRender camBuf accum.toUInt32 seed.toUInt32 spp.toUInt32 liveDepth
     let t1 ← IO.monoNanosNow
@@ -235,7 +259,7 @@ def viewer (w h scale : Nat) (maxFrames : Nat := 0) (sceneName : String := "show
     if el > 0.5 then
       let fps := statFrames.toFloat / el
       let ms := fps * (w * h * spp).toFloat / 1e6
-      Host.setTitle host s!"{backend.name} | {w}x{h} | {fps.round} fps | {ms.round} Msamples/s | {spp} spp/frame{if autoSpp && backend == .metal then " (auto)" else ""} | {samples} spp total{if backend == .metal then (if ris > 0 then s!" | RIS {ris}" else " | uniform NEE") else ""}"
+      Host.setTitle host s!"{curName} | {backend.name} | {w}x{h} | {fps.round} fps | {ms.round} Msamples/s | {spp} spp/frame{if autoSpp && backend == .metal then " (auto)" else ""} | {samples} spp total{if backend == .metal then (if ris > 0 then s!" | RIS {ris}" else " | uniform NEE") else ""}"
       statT := now
       statFrames := 0
   Host.quit host
@@ -636,6 +660,38 @@ def perf (w h : Nat) : IO UInt32 := do
     ok := ok && pass
     IO.println s!"{if pass then "PASS" else "FAIL"}  {name} ({s.count} prims): linear {r2 ms[0]!} ms, BVH {r2 ms[1]!} ms, speedup {r2 speed}x (need {need}), worst tile diff {r2 tile}"
   metalSetBvh 1
+  return if ok then 0 else 1
+
+/-! ## Demo self-test (H120): every demo scene through the viewer's switch path -/
+
+/-- Builds each `demoScenes` entry as the viewer's N / B switch does (`sceneNamed`, Metal
+`metalSetScene`, `sceneCamera`), renders four 4-spp chunks and reads the image back. Exit 0 only
+if every scene's image mean (over RGB bytes) is above 5 levels; exit 2 when Metal is unavailable. -/
+def demoSelftest : IO UInt32 := do
+  let w := 320
+  let h := 180
+  let kernel ← kernelSrc
+  try
+    metalInit kernel (sceneNamed "gallery" 0).data w.toUInt32 h.toUInt32
+  catch e =>
+    IO.println s!"demo-selftest: no Metal device ({e})"
+    return 2
+  let mut ok := true
+  for name in demoScenes do
+    metalSetScene (sceneNamed name 0).data
+    setHistory 0
+    let camBuf := (sceneCamera name).toBuffer (w.toFloat / h.toFloat)
+    for i in [0:4] do
+      metalRender camBuf i.toUInt32 (1 + i).toUInt32 4 maxDepth 0
+    let img ← readRGBA 1
+    let mut sum := 0
+    for i in [0:w*h] do
+      sum := sum + img[4*i]!.toNat + img[4*i+1]!.toNat + img[4*i+2]!.toNat
+    let mean := sum.toFloat / (3 * w * h).toFloat
+    let pass := mean > 5
+    ok := ok && pass
+    IO.println s!"demo-selftest {name} mean={(mean * 10).round / 10} {if pass then "ok" else "FAIL"}"
+  IO.println s!"demo-selftest {if ok then "PASS" else "FAIL"}"
   return if ok then 0 else 1
 
 end PathTracer.App

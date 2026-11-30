@@ -344,6 +344,31 @@ the room; the others use the standard view. -/
 def sceneCamera (name : String) : Camera :=
   if name == "optics" then { px := 50, py := 58, pz := 150, pitch := -0.38 } else {}
 
+/-- Per-scene viewer preset for demo mode (N / B cycle `demoPresets` in order):
+`ris` = RIS light candidates on Metal (0 = uniform NEE), `animated` = the scene moves and keeps a
+rolling history, `history` = the per-pixel sample cap while animating (samples). -/
+structure DemoPreset where
+  scene : String
+  ris : Nat := 8
+  animated : Bool
+  history : Float := 32
+
+/-- The demo table: one row per scene, in the order N / B step through them. -/
+def demoPresets : List DemoPreset :=
+  [ { scene := "gallery", animated := true },
+    { scene := "spiral", animated := true },
+    { scene := "showcase", animated := true },
+    { scene := "lights32", animated := false },
+    { scene := "optics", animated := false },
+    { scene := "cornell", animated := false } ]
+
+/-- Preset for a scene name; names outside the demo table keep the viewer's old default
+(animated, 32-sample history). -/
+def demoPreset (name : String) : DemoPreset :=
+  (demoPresets.find? (·.scene == name)).getD { scene := name, animated := true }
+
+def demoScenes : List String := demoPresets.map (·.scene)
+
 /-- Flatten to `[pos, forward, right, up, tanHalf, aspect, 0, 0]` (16 floats). -/
 def Camera.toBuffer (c : Camera) (aspect : Float) : FloatArray :=
   let fx := Float.cos c.pitch * Float.sin c.yaw

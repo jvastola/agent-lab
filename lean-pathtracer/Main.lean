@@ -19,7 +19,9 @@ def usage : String := "usage:
   pathtracer h39 [W H]                H39: light-grid culling A/B, C backend (lightBench)
   pathtracer render [W H SPP] [out.ppm]  original verified offline renderer
   pathtracer raster [W H] [--cpu]  G-buffer raster vs ray-cast IDs + timings (H47/H48)
-  pathtracer h52 [W H SPP]  tessellated-vs-analytic sphere convergence (H52, C backend)"
+  pathtracer h52 [W H SPP]  tessellated-vs-analytic sphere convergence (H52, C backend)
+  pathtracer demo                     real-time viewer on gallery; N / B cycle the demo scenes (H120)
+  pathtracer demo-selftest            every demo scene built + rendered via Metal, image mean > 5 (H120)"
 
 def main (args : List String) : IO Unit := do
   let nums := args.filterMap String.toNat?
@@ -61,6 +63,10 @@ def main (args : List String) : IO Unit := do
     if code != 0 then IO.Process.exit code.toUInt8
   | some "h39" => do
     let code ← AnalyticBench.lightBench (nums[0]?.getD 320) (nums[1]?.getD 180)
+    if code != 0 then IO.Process.exit code.toUInt8
+  | some "demo" => App.viewer 640 360 2 0 "gallery"
+  | some "demo-selftest" => do
+    let code ← App.demoSelftest
     if code != 0 then IO.Process.exit code.toUInt8
   | some "help" | some "--help" => IO.println usage
   | _ =>
