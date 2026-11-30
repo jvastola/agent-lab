@@ -96,7 +96,7 @@ def updateCamera (c : Camera) (inp : FloatArray) (dt : Float) : Camera × Bool :
 /-- Real-time viewer. With `maxFrames > 0` it runs that many frames on a fixed camera, prints fps
 with a render / readback / present breakdown, and quits (for measuring the viewer path, H11). -/
 def viewer (w h scale : Nat) (maxFrames : Nat := 0) (sceneName : String := "showcase")
-    (bounceDepth : UInt32 := maxDepth) : IO Unit := do
+    (bounceDepth : UInt32 := maxDepth) (reproject : Bool := false) : IO Unit := do
   -- Demo mode: N / B switch scenes live. Each scene's `demoPreset` sets its RIS candidates,
   -- whether it animates (P pauses) and the history cap. While animating, C and Metal keep a
   -- rolling history instead of resetting every frame; Lean resets.
@@ -112,7 +112,9 @@ def viewer (w h scale : Nat) (maxFrames : Nat := 0) (sceneName : String := "show
   let host ← Host.spawn w h scale "Lean path tracer"
   -- Metal renders inside sdl-host, so its frames never cross the pipe (H11).
   Host.metalInit host (← kernelSrc) s.data
-  Host.setOptions host preset.ris.toUInt32 0 1   -- RIS on (preset candidates), ID history reset on
+  -- flags: bit 0 = ID history reset, bit 1 = temporal reprojection (H46, `--reproject`; replaces bit 0)
+  let optFlags : UInt32 := if reproject then 2 else 1
+  Host.setOptions host preset.ris.toUInt32 0 optFlags   -- RIS (preset candidates)
   cInit s.data w.toUInt32 h.toUInt32
   IO.println "controls: drag mouse / arrows = look, WASD = move, Q/E = down/up, shift = fast"
   IO.println "          1 = Metal, 2 = C, 3 = pure Lean, [ ] = manual spp per frame, R = reset, Esc = quit"
@@ -176,12 +178,14 @@ def viewer (w h scale : Nat) (maxFrames : Nat := 0) (sceneName : String := "show
     if sppD != 0 then autoSpp := false
     spp := if sppD > 0 then min 64 (spp * 2) else if sppD < 0 then max 1 (spp / 2) else spp
     -- spp changes need no reset: the kernel weights the accumulator by sample count
-    if moved || inp[8]! > 0 || newBackend.isSome then
+    if moved && reproject && backend == .metal && inp[8]! == 0 && newBackend.isNone then
+      samples := 0   -- H46: the kernel reprojects history, so keep `accum`; only the clamp schedule restarts
+    else if moved || inp[8]! > 0 || newBackend.isSome then
       accum := 0
       samples := 0
     if inp[11]! > 0 then
       ris := if ris == 0 then preset.ris else 0
-      Host.setOptions host ris.toUInt32 0 1
+      Host.setOptions host ris.toUInt32 0 optFlags
       accum := 0
       samples := 0
     if inp[10]! > 0 then

@@ -67,3 +67,4 @@ H118	Each real-time approximation can be disabled and its measured bias matches 
 H119	Metal BVH removes the linear per-object cost (>= 5x on large scenes)	main	PARTIAL	yes	validate/H119.sh
 H120	One consolidated demo mode switches the six demo scenes live (N/B), with per-scene presets	worker-H120	CONFIRMED	yes	validate/H120.sh
 H121	Metal coplanar light grid (port of H39)	haiku	CONFIRMED	yes	validate/H121.sh
+H46	Temporal reprojection of the accumulation buffer under camera motion (>= 1.5x rmse)	worker	PARTIAL	yes	validate/H46.sh
