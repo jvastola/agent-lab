@@ -76,6 +76,81 @@ static void b_build(uint32_t ni, uint32_t first, uint32_t cnt) {
   b_build(left + 1, first + mid, cnt - mid);
 }
 
+// ---- Coplanar light grid (H121, port of H39 native.m) -------------------------------------
+// When every prefix light is a disk in one plane, a 2D grid holds them and the BVH / linear
+// scan skip them (kernel.metal, LG). Cells as in H39: nx = nz = 4/8/16 by light count; a light
+// is listed in every cell its bounds (radius + margin) touch. The grid only selects candidates.
+typedef struct { float n[4], g[4], d[4]; uint32_t ui[4]; } LGC;   // = kernel LG, 64 bytes
+static LGC g_lgc;
+static id<MTLBuffer> g_lgstart, g_lglist;
+static int g_lg_flag = 1;     // mb_set_lightgrid
+static int g_lg_active = 0;   // grid in use: the prefix lights are skipped by BVH and linear scan
+
+static float lg_dot(const Prim *p) { return p->n[0] * p->c[0] + p->n[1] * p->c[1] + p->n[2] * p->c[2]; }
+static int lg_clamp(int v, uint32_t n) { return v < 0 ? 0 : (v >= (int)n ? (int)n - 1 : v); }
+
+static void build_lightgrid(const float *prims, uint32_t count) {
+  const Prim *p = (const Prim *)prims;
+  uint32_t nl = g_nlights;
+  int ok = nl > 0 && nl <= count;
+  for (uint32_t k = 0; k < nl && ok; ++k) {
+    if (p[k].a[0] != 2.0f) ok = 0;   // disks only
+    if (k > 0 && (p[k].n[0] != p[0].n[0] || p[k].n[1] != p[0].n[1] || p[k].n[2] != p[0].n[2] ||
+                  lg_dot(&p[k]) != lg_dot(&p[0])))
+      ok = 0;                        // one plane only
+  }
+  memset(&g_lgc, 0, sizeof g_lgc);
+  g_lg_active = 0;
+  if (!ok) {   // fall back: the prefix lights stay in the BVH / linear scan
+    uint32_t zero = 0;
+    g_lgstart = [g_dev newBufferWithBytes:&zero length:4 options:MTLResourceStorageModeShared];
+    g_lglist = [g_dev newBufferWithBytes:&zero length:4 options:MTLResourceStorageModeShared];
+    return;
+  }
+  float x0 = 1e30f, x1 = -1e30f, z0 = 1e30f, z1 = -1e30f;
+  for (uint32_t k = 0; k < nl; ++k) {
+    float r = p[k].a[2];
+    x0 = fminf(x0, p[k].c[0] - r); x1 = fmaxf(x1, p[k].c[0] + r);
+    z0 = fminf(z0, p[k].c[2] - r); z1 = fmaxf(z1, p[k].c[2] + r);
+  }
+  uint32_t n = nl <= 1 ? 1 : (nl <= 8 ? 4 : (nl <= 32 ? 8 : 16));
+  float cx = (x1 - x0) / n + 1e-6f, cz = (z1 - z0) / n + 1e-6f;
+  uint32_t nc = n * n;
+  uint32_t *cnt = calloc(nc, sizeof(uint32_t));
+  uint32_t *fill = calloc(nc, sizeof(uint32_t));
+  uint32_t *start = malloc(sizeof(uint32_t) * (nc + 1));
+  int *rg = malloc(sizeof(int) * 4 * nl);   // per light: ix0, ix1, iz0, iz1
+  for (uint32_t k = 0; k < nl; ++k) {
+    float r = p[k].a[2] + 1e-3f;   // margin against rounding in the kernel's cell lookup
+    int *q = rg + 4 * k;
+    q[0] = lg_clamp((int)floorf((p[k].c[0] - r - x0) / cx), n);
+    q[1] = lg_clamp((int)floorf((p[k].c[0] + r - x0) / cx), n);
+    q[2] = lg_clamp((int)floorf((p[k].c[2] - r - z0) / cz), n);
+    q[3] = lg_clamp((int)floorf((p[k].c[2] + r - z0) / cz), n);
+    for (int iz = q[2]; iz <= q[3]; ++iz)
+      for (int ix = q[0]; ix <= q[1]; ++ix) cnt[iz * n + ix]++;
+  }
+  start[0] = 0;
+  for (uint32_t c = 0; c < nc; ++c) start[c + 1] = start[c] + cnt[c];
+  uint32_t *list = malloc(sizeof(uint32_t) * (start[nc] ? start[nc] : 1));
+  for (uint32_t k = 0; k < nl; ++k) {
+    int *q = rg + 4 * k;
+    for (int iz = q[2]; iz <= q[3]; ++iz)
+      for (int ix = q[0]; ix <= q[1]; ++ix) {
+        uint32_t c = (uint32_t)(iz * n + ix);
+        list[start[c] + fill[c]++] = k;
+      }
+  }
+  g_lgstart = [g_dev newBufferWithBytes:start length:sizeof(uint32_t) * (nc + 1) options:MTLResourceStorageModeShared];
+  g_lglist = [g_dev newBufferWithBytes:list length:sizeof(uint32_t) * (start[nc] ? start[nc] : 1) options:MTLResourceStorageModeShared];
+  free(cnt); free(fill); free(start); free(list); free(rg);
+  for (int a = 0; a < 3; ++a) g_lgc.n[a] = p[0].n[a];
+  g_lgc.d[0] = lg_dot(&p[0]);
+  g_lgc.g[0] = x0; g_lgc.g[1] = z0; g_lgc.g[2] = cx; g_lgc.g[3] = cz;
+  g_lg_active = g_lg_flag ? 1 : 0;
+  g_lgc.ui[0] = n; g_lgc.ui[1] = n; g_lgc.ui[2] = nl; g_lgc.ui[3] = (uint32_t)g_lg_active;
+}
+
 static void build_bvh(const float *prims, uint32_t count) {
   typedef struct { float a[4], c[4], n[4], col[4], emit[4]; } P;
   const P *p = (const P *)prims;
@@ -86,6 +161,7 @@ static void build_bvh(const float *prims, uint32_t count) {
   b_lo = malloc(sizeof(float[3]) * (count + 1)); b_hi = malloc(sizeof(float[3]) * (count + 1));
   b_cen = malloc(sizeof(float[3]) * (count + 1));
   for (uint32_t k = 0; k < count; ++k) {
+    if (g_lg_active && k < g_nlights) continue;   // H121: lights live in the grid
     float kind = p[k].a[0], r = p[k].a[2];
     if (kind == 1.0f) { planes[np++] = k; continue; }
     for (int a = 0; a < 3; ++a) {
@@ -124,6 +200,7 @@ const char *mb_init(const char *kernel_src, const float *prims, uint32_t count, 
     while (g_nlights < count && (p[g_nlights].emit[0] != 0 || p[g_nlights].emit[1] != 0 || p[g_nlights].emit[2] != 0))
       ++g_nlights;
     g_scene = [g_dev newBufferWithBytes:prims length:sizeof(Prim) * count options:MTLResourceStorageModeShared];
+    build_lightgrid(prims, count);
     build_bvh(prims, count);
     g_accum = [g_dev newBufferWithLength:(size_t)w * h * 16 options:MTLResourceStorageModePrivate];
     g_out = [g_dev newBufferWithLength:(size_t)w * h * 4 options:MTLResourceStorageModeShared];
@@ -160,6 +237,9 @@ void mb_render(const float cam[14], uint32_t accum, uint32_t seed, uint32_t spp,
     [enc setBuffer:g_bnodes offset:0 atIndex:8];
     [enc setBuffer:g_bidx offset:0 atIndex:9];
     [enc setBuffer:g_bplanes offset:0 atIndex:10];
+    [enc setBytes:&g_lgc length:sizeof g_lgc atIndex:11];
+    [enc setBuffer:g_lgstart offset:0 atIndex:12];
+    [enc setBuffer:g_lglist offset:0 atIndex:13];
     [enc dispatchThreads:MTLSizeMake(g_w, g_h, 1) threadsPerThreadgroup:MTLSizeMake(16, 16, 1)];
     [enc endEncoding];
     [cb commit];
@@ -173,11 +253,12 @@ void mb_set_scene(const float *prims, uint32_t count) {
     if (count != g_count || !g_scene)
       g_scene = [g_dev newBufferWithLength:sizeof(Prim) * (count ? count : 1) options:MTLResourceStorageModeShared];
     memcpy(g_scene.contents, prims, sizeof(Prim) * count);
-    build_bvh(prims, count);
     g_count = count;
     g_nlights = 0;
     while (g_nlights < count && (p[g_nlights].emit[0] != 0 || p[g_nlights].emit[1] != 0 || p[g_nlights].emit[2] != 0))
       ++g_nlights;
+    build_lightgrid(prims, count);
+    build_bvh(prims, count);
   }
 }
 
@@ -185,6 +266,15 @@ void mb_set_movers(const float *bounds, uint32_t n) {
   if (n > 64) n = 64;
   if (g_movers && n) memcpy(g_movers.contents, bounds, 16 * n);
   g_nmov = n;
+}
+
+// H121: light grid on (default) or off. Toggling rebuilds the grid and the BVH (lights move
+// between the grid and the BVH / linear scan).
+void mb_set_lightgrid(int on) {
+  g_lg_flag = on ? 1 : 0;
+  if (!g_scene || g_count == 0) return;
+  build_lightgrid((const float *)g_scene.contents, g_count);
+  build_bvh((const float *)g_scene.contents, g_count);
 }
 
 const void *mb_output(void) { return g_out ? g_out.contents : NULL; }

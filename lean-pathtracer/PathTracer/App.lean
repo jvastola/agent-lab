@@ -696,5 +696,46 @@ def demoSelftest : IO UInt32 := do
     IO.println s!"demo-selftest {name} mean={(mean * 10).round / 10} {if pass then "ok" else "FAIL"}"
   IO.println s!"demo-selftest {if ok then "PASS" else "FAIL"}"
   return if ok then 0 else 1
+/-- H121: Metal light-grid culling (port of H39), grid off vs on in one process. Frame times are
+interleaved ABBA rounds of 1-spp frames; the image check renders 64 spp as 16 x 4-spp chunks with
+the same seeds for both settings. Prints `H121 RESULT` and returns 0 iff lights128 >= 2.0x,
+lights32 >= 1.3x and the worst tile difference <= 0.1. -/
+def h121 (w h : Nat) : IO UInt32 := do
+  let r2 (x : Float) := (x * 100).round / 100
+  let mut pass := true
+  let mut line := ""
+  for name in ["lights32", "lights128"] do
+    let s := sceneNamed name 0.7
+    let camBuf := (sceneCamera name).toBuffer (w.toFloat / h.toFloat)
+    metalInit (← kernelSrc) s.data w.toUInt32 h.toUInt32
+    metalSetOptions 0 0 1
+    setHistory 0
+    let mut offs : Array Float := #[]
+    let mut ons : Array Float := #[]
+    for r in [0:4] do
+      let order : List UInt32 := if r % 2 == 0 then [0, 1] else [1, 0]
+      for g in order do
+        metalSetLightGrid g
+        for f in [0:3] do metalRender camBuf f.toUInt32 (10 + f).toUInt32 1 maxDepth 0
+        let t0 ← IO.monoNanosNow
+        for f in [0:20] do metalRender camBuf f.toUInt32 (100 + f).toUInt32 1 maxDepth 0
+        let ms := ((← IO.monoNanosNow) - t0).toFloat / 1e6 / 20
+        if g == 0 then offs := offs.push ms else ons := ons.push ms
+    let mut imgs : Array ByteArray := #[]
+    for g in [0, 1] do
+      metalSetLightGrid g.toUInt32
+      for c in [0:16] do metalRender camBuf c.toUInt32 (4242 + c).toUInt32 4 maxDepth 0
+      imgs := imgs.push (← readRGBA 1)
+    let (_, tile) := compareRGBA w h imgs[0]! imgs[1]!
+    let mOff := offs.foldl (· + ·) 0 / offs.size.toFloat
+    let mOn := ons.foldl (· + ·) 0 / ons.size.toFloat
+    let speedup := mOff / mOn
+    let need := if name == "lights128" then 2.0 else 1.3
+    if speedup < need || tile > 0.1 then pass := false
+    IO.println s!"[h121] {name} ({s.count} prims): off {r2 mOff} ms {offs.toList.map r2} on {r2 mOn} ms {ons.toList.map r2} speedup {r2 speedup}x (need {need}) worst tile {r2 tile}"
+    line := line ++ s!" {name}={r2 speedup}x tile={r2 tile}"
+  metalSetLightGrid 1
+  IO.println s!"H121 RESULT{line} threshold=lights128>=2.0,lights32>=1.3,tile<=0.1"
+  return if pass then 0 else 1
 
 end PathTracer.App
