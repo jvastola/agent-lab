@@ -155,6 +155,12 @@ kernel void trace(const device Prim* scene [[buffer(0)]],
                   const device BNode* nodes [[buffer(8)]],
                   const device uint* bidx [[buffer(9)]],
                   const device uint* bplanes [[buffer(10)]],
+                  const device float4* accumIn [[buffer(11)]],   // H46: last frame's accumulator
+                  constant Cam& prevCam [[buffer(12)]],
+                  device float4* gpos [[buffer(13)]],            // this frame's primary hit (xyz, id bits)
+                  device float4* gnrm [[buffer(14)]],
+                  const device float4* gposP [[buffer(15)]],     // last frame's
+                  const device float4* gnrmP [[buffer(16)]],
                   uint2 gid [[thread_position_in_grid]]) {
   if (gid.x >= u.w || gid.y >= u.h) return;
   uint pix = gid.y * u.w + gid.x;
@@ -162,7 +168,7 @@ kernel void trace(const device Prim* scene [[buffer(0)]],
   // changes (an object moved into or out of the pixel) only this pixel's history restarts, so
   // moving silhouettes leave no trail while the static rest keeps accumulating.
   bool resetPix = false, boost = false;
-  if (u.p0 > 0.0f && (u.flags & 1u)) {
+  if (u.p0 > 0.0f && (u.flags & 1u) && !(u.flags & 2u)) {
     float cx = ((float(gid.x) + 0.5f) / float(u.w) * 2.0f - 1.0f) * u.aspect * u.tanHalf;
     float cy = (1.0f - (float(gid.y) + 0.5f) / float(u.h) * 2.0f) * u.tanHalf;
     float3 dc = normalize(cam.fwd.xyz + cx * cam.right.xyz + cy * cam.up.xyz);
@@ -195,6 +201,8 @@ kernel void trace(const device Prim* scene [[buffer(0)]],
   }
   uint spp = boost ? u.spp * 4u : u.spp;
   float3 sum = 0.0f;
+  // H46 (flags bit 1): the first sample's primary hit doubles as the pixel's geometry record.
+  float3 hitX = 0.0f, hitN = 0.0f; uint hitId = 0;
   for (uint s = 0; s < spp; ++s) {
     uint rng = pcg(pix ^ pcg(u.seed + s * 7919u));
     uint r1 = pcg(rng), r2 = pcg(r1); rng = r2;
@@ -210,6 +218,7 @@ kernel void trace(const device Prim* scene [[buffer(0)]],
       const device Prim& p = scene[bk];
       float3 hp = o + best * d;
       float3 n = p.a.x == 0.0f ? (hp - p.c.xyz) / p.a.z : p.n.xyz;
+      if (depth == 0 && s == 0) { hitX = hp; hitN = n; hitId = uint(bk + 1); }
       if (dot(n, d) > 0.0f) n = -n;
       if (spec || p.a.y == 1.0f) L += T * p.emit.xyz;
       T *= p.col.xyz;
@@ -289,7 +298,55 @@ kernel void trace(const device Prim* scene [[buffer(0)]],
   }
   // History cap (u.p0 > 0, animation): old samples are rescaled to weigh at most p0 samples,
   // a rolling window instead of a full reset when objects move. 0 = unlimited (exact average).
-  float4 old = (u.accum == 0 || resetPix) ? float4(0) : accum[pix];
+  float4 old = (u.accum == 0 || resetPix) ? float4(0) : accumIn[pix];
+  if (u.flags & 2u) {
+    // Temporal reprojection (H46). Camera unchanged: plain read of the same pixel. Otherwise
+    // project this pixel's primary hit into last frame's image and bilinearly blend the
+    // accumulated history of the (up to 4) taps that saw the same object at the same place
+    // (same id, plane distance within 3% of the hit distance, normals within ~25 degrees).
+    // No valid tap = disocclusion: this pixel restarts. History weight is capped at kReCap.
+    const float kReCap = 24.0f;
+    gpos[pix] = float4(hitX, as_type<float>(hitId));
+    gnrm[pix] = float4(hitN, 0.0f);
+    if (u.accum != 0) {
+      bool same = all(cam.pos == prevCam.pos) && all(cam.fwd == prevCam.fwd) &&
+                  all(cam.right == prevCam.right) && all(cam.up == prevCam.up);
+      if (!same) {
+        old = float4(0);
+        if (hitId != 0u) {
+          float3 v = hitX - prevCam.pos.xyz;
+          float z = dot(v, prevCam.fwd.xyz);
+          if (z > 1e-3f) {
+            float sx = dot(v, prevCam.right.xyz) / z, sy = dot(v, prevCam.up.xyz) / z;
+            float fx = (sx / (u.aspect * u.tanHalf) + 1.0f) * 0.5f * float(u.w) - 0.5f;
+            float fy = (1.0f - sy / u.tanHalf) * 0.5f * float(u.h) - 0.5f;
+            float x0 = floor(fx), y0 = floor(fy);
+            float ax = fx - x0, ay = fy - y0;
+            float4 accH = float4(0); float wsum = 0.0f;
+            float tol = 0.03f * length(v);
+            for (int j = 0; j < 4; ++j) {
+              int tx = int(x0) + (j & 1), ty = int(y0) + (j >> 1);
+              if (tx < 0 || ty < 0 || tx >= int(u.w) || ty >= int(u.h)) continue;
+              uint tp = uint(ty) * u.w + uint(tx);
+              float4 gp = gposP[tp];
+              if (as_type<uint>(gp.w) != hitId) continue;
+              float3 gn = gnrmP[tp].xyz;
+              if (dot(gn, hitN) < 0.9f || fabs(dot(hitN, gp.xyz - hitX)) > tol) continue;
+              float4 h = accumIn[tp];
+              if (h.w <= 0.0f) continue;
+              float wj = ((j & 1) ? ax : 1.0f - ax) * ((j >> 1) ? ay : 1.0f - ay);
+              accH += wj * float4(h.xyz / h.w, h.w); wsum += wj;
+            }
+            if (wsum > 1e-4f) {
+              accH /= wsum;
+              float cnt = min(accH.w, kReCap);
+              old = float4(accH.xyz * cnt, cnt);
+            }
+          }
+        }
+      }
+    }
+  }
   if (u.p0 > 0.0f && old.w > u.p0) old *= u.p0 / old.w;
   float4 acc = old + float4(sum, float(spp));
   accum[pix] = acc;

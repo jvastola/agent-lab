@@ -2,18 +2,20 @@ import PathTracer.AnalyticBench
 import PathTracer.App
 import PathTracer.Mesh
 import PathTracer.Raster
+import PathTracer.Reproject
 
 open PathTracer
 
 def usage : String := "usage:
-  pathtracer [view] [W H] [scale] [--frames N] [--scene NAME] [--depth B]  real-time viewer
+  pathtracer [view] [W H] [scale] [--frames N] [--scene NAME] [--depth B] [--reproject]  real-time viewer (--reproject: keep accumulation across camera moves, H46)
   pathtracer bench [W H] [secs] [spp] [bands]  headless benchmark (+ screenshots at spp; Lean bands, default 16)
   pathtracer check [W H SPP] [--no-metal] [--no-nee]  assert Metal, C and Lean agree (tile means, tol 1.5); --no-metal: C vs Lean only
   pathtracer quality [W H]            MSE vs spp, C/Lean x NEE on/off (CSV; equal-quality harness)
   pathtracer shot [scene] [W H SPP T10] [out.ppm]  offline Metal screenshot (T10 = time × 10)
   pathtracer temporal [W H]           viewer schedule replay: deterioration + trail tests (H38)
   pathtracer restir [W H]             uniform NEE vs RIS as light count grows (H35/H36)
-  pathtracer perf [W H]               H119: Metal frame time, BVH off vs on, per scene
+  pathtracer reproject [W H]          H46: temporal reprojection vs reset-on-motion, 120-frame camera path
+  pathtracer perf [W H]             H119: Metal frame time, BVH off vs on, per scene
   pathtracer noise [W H]              early-frame noise vs clamp and spp (viewer quality)
   pathtracer h49 [W H]                H49: analytic direct light vs NEE, C backend (directBench)
   pathtracer h39 [W H]                H39: light-grid culling A/B, C backend (lightBench)
@@ -52,6 +54,9 @@ def main (args : List String) : IO Unit := do
     App.shot sceneName ((nums[3]?.getD 0).toFloat / 10) (nums[0]?.getD 960) (nums[1]?.getD 540) (nums[2]?.getD 1024) out
   | some "temporal" => App.temporal (nums[0]?.getD 640) (nums[1]?.getD 360)
   | some "restir" => App.restir (nums[0]?.getD 640) (nums[1]?.getD 360)
+  | some "reproject" =>
+    let code ← App.reproject (nums[0]?.getD 640) (nums[1]?.getD 360)
+    if code != 0 then IO.Process.exit code.toUInt8
   | some "perf" =>
     let code ← App.perf (nums[0]?.getD 640) (nums[1]?.getD 360)
     if code != 0 then IO.Process.exit code.toUInt8
@@ -75,4 +80,4 @@ def main (args : List String) : IO Unit := do
     let depth := match args.dropWhile (· != "--depth") with
       | _ :: n :: _ => (max 1 (min 16 (n.toNat?.getD 5))).toUInt32   -- same 1–16 range as the +/- keys
       | _ => 5
-    App.viewer (nums[0]?.getD 640) (nums[1]?.getD 360) (nums[2]?.getD 2) frames sceneName depth
+    App.viewer (nums[0]?.getD 640) (nums[1]?.getD 360) (nums[2]?.getD 2) frames sceneName depth (args.contains "--reproject")

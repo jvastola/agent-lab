@@ -12,6 +12,11 @@ static id<MTLDevice> g_dev;
 static id<MTLCommandQueue> g_q;
 static id<MTLComputePipelineState> g_pso;
 static id<MTLBuffer> g_scene, g_accum, g_out, g_ids, g_movers;
+// H46 temporal reprojection (flags bit 1): ping-pong accumulator and per-pixel hit records.
+static id<MTLBuffer> g_accum2, g_gpos[2], g_gnrm[2];
+static Cam g_prevCam;
+static int g_cur = 0;     // index of the CURRENT frame's geometry buffers (accumulator: 0 = g_accum, 1 = g_accum2)
+static int g_reproj_prev = 0;
 static uint32_t g_nmov = 0;
 static uint32_t g_w, g_h, g_count;
 static uint32_t g_nlights = 0;   // NEE: the scene lists its lights first
@@ -127,6 +132,12 @@ const char *mb_init(const char *kernel_src, const float *prims, uint32_t count, 
     build_bvh(prims, count);
     g_accum = [g_dev newBufferWithLength:(size_t)w * h * 16 options:MTLResourceStorageModePrivate];
     g_out = [g_dev newBufferWithLength:(size_t)w * h * 4 options:MTLResourceStorageModeShared];
+    g_accum2 = [g_dev newBufferWithLength:(size_t)w * h * 16 options:MTLResourceStorageModePrivate];
+    for (int i = 0; i < 2; ++i) {
+      g_gpos[i] = [g_dev newBufferWithLength:(size_t)w * h * 16 options:MTLResourceStorageModePrivate];
+      g_gnrm[i] = [g_dev newBufferWithLength:(size_t)w * h * 16 options:MTLResourceStorageModePrivate];
+    }
+    g_cur = 0; g_reproj_prev = 0;
     g_ids = [g_dev newBufferWithLength:(size_t)w * h * 4 options:MTLResourceStorageModePrivate];
     g_movers = [g_dev newBufferWithLength:16 * 64 options:MTLResourceStorageModeShared];
   }
@@ -142,13 +153,23 @@ void mb_render(const float cam[14], uint32_t accum, uint32_t seed, uint32_t spp,
     c.pos[3] = c.fwd[3] = c.right[3] = c.up[3] = 0;
     Uni u = {g_w, g_h, seed, accum, spp, g_count, depth, (g_nee ? g_nlights : 0u), cam[12], cam[13], g_hist, clamp_max,
              g_ris, g_spatial, g_flags, g_nmov};
+    // Reprojection: read last frame's accumulator (A or B), write the other; the first frame
+    // after switching on (or any accum == 0) starts fresh, so stale buffers are never read.
+    int reproj = (g_flags & 2u) != 0;
+    id<MTLBuffer> accIn = g_accum, accOut = g_accum;
+    if (reproj) {
+      if (!g_reproj_prev) accum = 0;
+      accIn = (g_cur == 0) ? g_accum : g_accum2;      // last frame's output
+      accOut = (g_cur == 0) ? g_accum2 : g_accum;
+      u.accum = accum;
+    }
     id<MTLCommandBuffer> cb = [g_q commandBuffer];
     id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
     [enc setComputePipelineState:g_pso];
     [enc setBuffer:g_scene offset:0 atIndex:0];
     [enc setBytes:&c length:sizeof c atIndex:1];
     [enc setBytes:&u length:sizeof u atIndex:2];
-    [enc setBuffer:g_accum offset:0 atIndex:3];
+    [enc setBuffer:accOut offset:0 atIndex:3];
     [enc setBuffer:g_out offset:0 atIndex:4];
     [enc setBuffer:g_ids offset:0 atIndex:5];
     [enc setBuffer:g_movers offset:0 atIndex:6];
@@ -160,10 +181,20 @@ void mb_render(const float cam[14], uint32_t accum, uint32_t seed, uint32_t spp,
     [enc setBuffer:g_bnodes offset:0 atIndex:8];
     [enc setBuffer:g_bidx offset:0 atIndex:9];
     [enc setBuffer:g_bplanes offset:0 atIndex:10];
+    [enc setBuffer:accIn offset:0 atIndex:11];
+    [enc setBytes:&g_prevCam length:sizeof g_prevCam atIndex:12];
+    int nxt = 1 - g_cur;   // this frame's records go to the other slot than last frame's
+    [enc setBuffer:g_gpos[nxt] offset:0 atIndex:13];
+    [enc setBuffer:g_gnrm[nxt] offset:0 atIndex:14];
+    [enc setBuffer:g_gpos[g_cur] offset:0 atIndex:15];
+    [enc setBuffer:g_gnrm[g_cur] offset:0 atIndex:16];
     [enc dispatchThreads:MTLSizeMake(g_w, g_h, 1) threadsPerThreadgroup:MTLSizeMake(16, 16, 1)];
     [enc endEncoding];
     [cb commit];
     [cb waitUntilCompleted];
+    g_prevCam = c;
+    if (reproj) g_cur = nxt;   // the record slot just written becomes "previous"
+    g_reproj_prev = reproj;
   }
 }
 

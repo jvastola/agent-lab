@@ -65,3 +65,4 @@ H116	Optics kernels agree across backends like the renderer does	unassigned	PROP
 H117	Real-time mode stays within a per-scene error budget of the reference pipeline	unassigned	PROPOSED	yes	validate/H117.sh
 H118	Each real-time approximation can be disabled and its measured bias matches its declared contract	unassigned	PROPOSED	yes	validate/H118.sh
 H119	Metal BVH removes the linear per-object cost (>= 5x on large scenes)	main	PARTIAL	yes	validate/H119.sh
+H46	Temporal reprojection of the accumulation buffer under camera motion (>= 1.5x rmse)	worker	PARTIAL	yes	validate/H46.sh
