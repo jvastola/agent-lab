@@ -129,6 +129,8 @@ lean_obj_res pt_metal_set_movers(b_lean_obj_arg b) {
   return io_unit();
 }
 
+lean_obj_res pt_metal_set_bvh(uint32_t on) { mb_set_bvh((int)on); return io_unit(); }
+
 lean_obj_res pt_set_no_nee(uint32_t v) { g_no_nee = v ? 1 : 0; mb_set_nee(!g_no_nee); return io_unit(); }
 
 // H49/H39 flags (C backend only).

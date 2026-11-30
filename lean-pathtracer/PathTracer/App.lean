@@ -597,3 +597,45 @@ def restir (w h : Nat) : IO Unit := do
   metalSetOptions 0 0 1
 
 end PathTracer.App
+
+namespace PathTracer.App
+open PathTracer FFI
+
+/-- H119 harness: Metal frame time with the BVH off (linear scan) vs on, per scene, plus image
+equality (64 spp, same seeds). Returns exit code per the H119 acceptance rule. -/
+def perf (w h : Nat) : IO UInt32 := do
+  let r2 (x : Float) := (x * 100).round / 100
+  let mut ok := true
+  IO.println s!"H119 perf {w}x{h}: ms per 1-spp frame, linear vs BVH; image diff (64 spp)"
+  for name in ["cornell", "showcase", "optics", "lights32", "lights128", "spheres1000"] do
+    let s := sceneNamed name 0.7
+    let camBuf := (sceneCamera name).toBuffer (w.toFloat / h.toFloat)
+    metalInit (← kernelSrc) s.data w.toUInt32 h.toUInt32
+    metalSetOptions 0 0 1
+    setHistory 0
+    let mut ms : Array Float := #[]
+    let mut imgs : Array ByteArray := #[]
+    for bvh in [0, 1, 1, 0] do
+      metalSetBvh bvh.toUInt32
+      for f in [0:3] do metalRender camBuf f.toUInt32 (10 + f).toUInt32 1 maxDepth 0
+      let t0 ← IO.monoNanosNow
+      for f in [0:20] do metalRender camBuf f.toUInt32 (100 + f).toUInt32 1 maxDepth 0
+      ms := ms.push (((← IO.monoNanosNow) - t0).toFloat / 1e6 / 20)
+      -- 16 × 4 spp: a single 64-spp dispatch on heavy scenes trips the GPU watchdog and
+      -- leaves the image partially rendered (seen as fake "nondeterminism")
+      for c in [0:16] do metalRender camBuf c.toUInt32 (4242 + c).toUInt32 4 maxDepth 0
+      imgs := imgs.push (← readRGBA 1)
+    let (_, tile) := compareRGBA w h imgs[0]! imgs[1]!
+    let (_, selfB) := compareRGBA w h imgs[1]! imgs[2]!
+    let (_, selfL) := compareRGBA w h imgs[0]! imgs[3]!
+    IO.println s!"      determinism: BVH vs BVH worst tile {(selfB*100).round/100}, linear vs linear {(selfL*100).round/100}"
+    let speed := ms[0]! / ms[1]!
+    let need := if name == "lights128" || name == "spheres1000" then 5.0
+      else if name == "cornell" || name == "showcase" then 0.8 else 0.0
+    let pass := speed ≥ need && tile ≤ 0.1
+    ok := ok && pass
+    IO.println s!"{if pass then "PASS" else "FAIL"}  {name} ({s.count} prims): linear {r2 ms[0]!} ms, BVH {r2 ms[1]!} ms, speedup {r2 speed}x (need {need}), worst tile diff {r2 tile}"
+  metalSetBvh 1
+  return if ok then 0 else 1
+
+end PathTracer.App

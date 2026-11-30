@@ -13,6 +13,7 @@ def usage : String := "usage:
   pathtracer shot [scene] [W H SPP T10] [out.ppm]  offline Metal screenshot (T10 = time × 10)
   pathtracer temporal [W H]           viewer schedule replay: deterioration + trail tests (H38)
   pathtracer restir [W H]             uniform NEE vs RIS as light count grows (H35/H36)
+  pathtracer perf [W H]               H119: Metal frame time, BVH off vs on, per scene
   pathtracer noise [W H]              early-frame noise vs clamp and spp (viewer quality)
   pathtracer h49 [W H]                H49: analytic direct light vs NEE, C backend (directBench)
   pathtracer h39 [W H]                H39: light-grid culling A/B, C backend (lightBench)
@@ -51,6 +52,9 @@ def main (args : List String) : IO Unit := do
     App.shot sceneName ((nums[3]?.getD 0).toFloat / 10) (nums[0]?.getD 960) (nums[1]?.getD 540) (nums[2]?.getD 1024) out
   | some "temporal" => App.temporal (nums[0]?.getD 640) (nums[1]?.getD 360)
   | some "restir" => App.restir (nums[0]?.getD 640) (nums[1]?.getD 360)
+  | some "perf" =>
+    let code ← App.perf (nums[0]?.getD 640) (nums[1]?.getD 360)
+    if code != 0 then IO.Process.exit code.toUInt8
   | some "noise" => App.noise (nums[0]?.getD 640) (nums[1]?.getD 360)
   | some "h49" => do
     let code ← AnalyticBench.directBench (nums[0]?.getD 320) (nums[1]?.getD 180)

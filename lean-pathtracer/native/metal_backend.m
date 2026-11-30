@@ -26,6 +26,85 @@ void mb_set_history(float samples) { g_hist = samples; }
 
 void mb_set_nee(int on) { g_nee = on; }
 
+// ---- BVH over bounded primitives (H119) -----------------------------------------------
+// Spheres and disks get exact AABBs; planes (unbounded) go to a separate list. Median split
+// on the widest centroid axis, leaves of <= 4. Children are adjacent (left, left + 1).
+// Node w-lanes hold uint bits: inner → (left, 0), leaf → (first, count). Rebuilt on every
+// scene change (cheap for a few thousand primitives; animation rebuilds per frame).
+typedef struct { float bmin[4], bmax[4]; } BNodeC;
+typedef struct { uint32_t nodes, nplanes, on, pad; } BInfoC;
+static id<MTLBuffer> g_bnodes, g_bidx, g_bplanes;
+static BInfoC g_binfo = {0, 0, 1, 0};
+static int g_bvh_on = 1;
+static uint32_t g_bvh_bounded = 0;   // bounded primitives in the BVH
+static BNodeC *b_nodes; static uint32_t b_nn; static uint32_t *b_idx;
+static float (*b_lo)[3], (*b_hi)[3], (*b_cen)[3];
+static int b_axis;
+
+void mb_set_bvh(int on) { g_bvh_on = on; }
+
+static int b_cmp(const void *x, const void *y) {
+  float a = b_cen[*(const uint32_t *)x][b_axis], b = b_cen[*(const uint32_t *)y][b_axis];
+  return (a > b) - (a < b);
+}
+
+static void b_build(uint32_t ni, uint32_t first, uint32_t cnt) {
+  BNodeC *nd = &b_nodes[ni];
+  float lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f};
+  float clo[3] = {1e30f, 1e30f, 1e30f}, chi[3] = {-1e30f, -1e30f, -1e30f};
+  for (uint32_t i = first; i < first + cnt; ++i) {
+    uint32_t k = b_idx[i];
+    for (int a = 0; a < 3; ++a) {
+      lo[a] = fminf(lo[a], b_lo[k][a]); hi[a] = fmaxf(hi[a], b_hi[k][a]);
+      clo[a] = fminf(clo[a], b_cen[k][a]); chi[a] = fmaxf(chi[a], b_cen[k][a]);
+    }
+  }
+  for (int a = 0; a < 3; ++a) { nd->bmin[a] = lo[a]; nd->bmax[a] = hi[a]; }
+  int axis = 0;
+  for (int a = 1; a < 3; ++a) if (chi[a] - clo[a] > chi[axis] - clo[axis]) axis = a;
+  if (cnt <= 4 || chi[axis] - clo[axis] <= 0.0f) {
+    memcpy(&nd->bmin[3], &first, 4); memcpy(&nd->bmax[3], &cnt, 4);
+    return;
+  }
+  b_axis = axis;
+  qsort(&b_idx[first], cnt, sizeof(uint32_t), b_cmp);
+  uint32_t left = b_nn; b_nn += 2;
+  uint32_t zero = 0;
+  memcpy(&nd->bmin[3], &left, 4); memcpy(&nd->bmax[3], &zero, 4);
+  uint32_t mid = cnt / 2;
+  b_build(left, first, mid);
+  b_build(left + 1, first + mid, cnt - mid);
+}
+
+static void build_bvh(const float *prims, uint32_t count) {
+  typedef struct { float a[4], c[4], n[4], col[4], emit[4]; } P;
+  const P *p = (const P *)prims;
+  uint32_t nb = 0, np = 0;
+  uint32_t *planes = malloc(sizeof(uint32_t) * (count + 1));
+  free(b_idx); free(b_lo); free(b_hi); free(b_cen); free(b_nodes);
+  b_idx = malloc(sizeof(uint32_t) * (count + 1));
+  b_lo = malloc(sizeof(float[3]) * (count + 1)); b_hi = malloc(sizeof(float[3]) * (count + 1));
+  b_cen = malloc(sizeof(float[3]) * (count + 1));
+  for (uint32_t k = 0; k < count; ++k) {
+    float kind = p[k].a[0], r = p[k].a[2];
+    if (kind == 1.0f) { planes[np++] = k; continue; }
+    for (int a = 0; a < 3; ++a) {
+      float ext = kind == 0.0f ? r : r * sqrtf(fmaxf(0.0f, 1.0f - p[k].n[a] * p[k].n[a]));
+      ext += 1e-3f;   // never a zero-thickness box (disks are flat)
+      b_lo[k][a] = p[k].c[a] - ext; b_hi[k][a] = p[k].c[a] + ext; b_cen[k][a] = p[k].c[a];
+    }
+    b_idx[nb++] = k;
+  }
+  b_nodes = malloc(sizeof(BNodeC) * (2 * nb + 2));
+  b_nn = 0;
+  if (nb > 0) { b_nn = 1; b_build(0, 0, nb); }
+  g_bnodes = [g_dev newBufferWithBytes:b_nodes length:sizeof(BNodeC) * (b_nn ? b_nn : 1) options:MTLResourceStorageModeShared];
+  g_bidx = [g_dev newBufferWithBytes:b_idx length:sizeof(uint32_t) * (nb ? nb : 1) options:MTLResourceStorageModeShared];
+  g_bplanes = [g_dev newBufferWithBytes:planes length:sizeof(uint32_t) * (np ? np : 1) options:MTLResourceStorageModeShared];
+  g_binfo.nodes = b_nn; g_binfo.nplanes = np; g_bvh_bounded = nb;
+  free(planes);
+}
+
 const char *mb_init(const char *kernel_src, const float *prims, uint32_t count, uint32_t w, uint32_t h) {
   @autoreleasepool {
     g_dev = MTLCreateSystemDefaultDevice();
@@ -45,6 +124,7 @@ const char *mb_init(const char *kernel_src, const float *prims, uint32_t count, 
     while (g_nlights < count && (p[g_nlights].emit[0] != 0 || p[g_nlights].emit[1] != 0 || p[g_nlights].emit[2] != 0))
       ++g_nlights;
     g_scene = [g_dev newBufferWithBytes:prims length:sizeof(Prim) * count options:MTLResourceStorageModeShared];
+    build_bvh(prims, count);
     g_accum = [g_dev newBufferWithLength:(size_t)w * h * 16 options:MTLResourceStorageModePrivate];
     g_out = [g_dev newBufferWithLength:(size_t)w * h * 4 options:MTLResourceStorageModeShared];
     g_ids = [g_dev newBufferWithLength:(size_t)w * h * 4 options:MTLResourceStorageModePrivate];
@@ -72,6 +152,14 @@ void mb_render(const float cam[14], uint32_t accum, uint32_t seed, uint32_t spp,
     [enc setBuffer:g_out offset:0 atIndex:4];
     [enc setBuffer:g_ids offset:0 atIndex:5];
     [enc setBuffer:g_movers offset:0 atIndex:6];
+    // On the GPU a linear scan is perfectly coherent (every thread tests the same primitive),
+    // while BVH traversal diverges. H119 measured: 1007 prims 3.2x faster, 140 prims 1.25x,
+    // 44 prims 0.65x (slower). So the BVH is used only from 100 bounded primitives up.
+    BInfoC bi = g_binfo; bi.on = (g_bvh_on && g_bvh_bounded >= 100) ? 1u : 0u;
+    [enc setBytes:&bi length:sizeof bi atIndex:7];
+    [enc setBuffer:g_bnodes offset:0 atIndex:8];
+    [enc setBuffer:g_bidx offset:0 atIndex:9];
+    [enc setBuffer:g_bplanes offset:0 atIndex:10];
     [enc dispatchThreads:MTLSizeMake(g_w, g_h, 1) threadsPerThreadgroup:MTLSizeMake(16, 16, 1)];
     [enc endEncoding];
     [cb commit];
@@ -85,6 +173,7 @@ void mb_set_scene(const float *prims, uint32_t count) {
     if (count != g_count || !g_scene)
       g_scene = [g_dev newBufferWithLength:sizeof(Prim) * (count ? count : 1) options:MTLResourceStorageModeShared];
     memcpy(g_scene.contents, prims, sizeof(Prim) * count);
+    build_bvh(prims, count);
     g_count = count;
     g_nlights = 0;
     while (g_nlights < count && (p[g_nlights].emit[0] != 0 || p[g_nlights].emit[1] != 0 || p[g_nlights].emit[2] != 0))

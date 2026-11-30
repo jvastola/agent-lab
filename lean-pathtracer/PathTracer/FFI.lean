@@ -60,6 +60,9 @@ per-pixel object-ID history reset). -/
 /-- Shading normal, 3 floats per pixel. -/
 @[extern "pt_raster_normals"] opaque rasterNormals (mode : UInt32) : IO FloatArray
 
+/-- Metal BVH for closest-hit and shadow rays (1 = on, the default; 0 = linear scan). -/
+@[extern "pt_metal_set_bvh"] opaque metalSetBvh (on : UInt32) : IO Unit
+
 end PathTracer.FFI
 
 /-- H49: analytic unshadowed + stochastic shadow ratio in the C backend (0 off, 1 on). -/

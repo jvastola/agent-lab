@@ -239,11 +239,78 @@ def manySpheres (n : Nat) : Scene :=
     plane (0, -1, 0) (-80) (0.75, 0.75, 0.75)
   ] ++ balls)
 
+/-- Gallery: a warm room with 12 colored ceiling lights plus a skylight, a mirror centerpiece,
+a sphere pyramid, a ring of colored spheres, and three moving spheres (≈ 50 primitives, the
+size where the GPU's coherent linear scan is fastest). -/
+def gallery (t : Float := 0) : Scene :=
+  let lights := (List.range 12).map fun i =>
+    let row := i / 6
+    let col := i % 6
+    let (r, g, b) := hueRGB ((i.toFloat * 0.37) - Float.floor (i.toFloat * 0.37))
+    disk (15 + 14 * col.toFloat, 79.95, 45 + 60 * row.toFloat) (0, -1, 0) 3 (9 * r, 9 * g, 9 * b)
+  -- pyramid: 3×3 base, 2×2 middle, 1 top
+  let pyramid :=
+    ((List.range 9).map fun i =>
+      sphere (18 + 7 * (i % 3).toFloat, 3.5, 40 + 7 * (i / 3).toFloat) 3.5 (0.8, 0.78, 0.72) (0, 0, 0)) ++
+    ((List.range 4).map fun i =>
+      sphere (21.5 + 7 * (i % 2).toFloat, 9.2, 43.5 + 7 * (i / 2).toFloat) 3.5 (0.75, 0.6, 0.45) (0, 0, 0)) ++
+    [sphere (25, 14.9, 47) 3.5 (0.95, 0.95, 0.95) (0, 0, 0) (mirror := true)]
+  -- ring of 12 colored spheres around the centerpiece
+  let ring := (List.range 12).map fun i =>
+    let a := 6.2831853 * i.toFloat / 12
+    let (r, g, b) := hueRGB (i.toFloat / 12)
+    sphere (60 + 22 * Float.cos a, 3, 80 + 22 * Float.sin a) 3 (0.2 + 0.7 * r, 0.2 + 0.7 * g, 0.2 + 0.7 * b) (0, 0, 0)
+  -- three movers: different radii, heights and speeds
+  let movers := [
+    sphere (60 + 14 * Float.cos (0.9 * t), 6 + 3 * Float.sin (1.7 * t), 80 + 14 * Float.sin (0.9 * t)) 4
+      (0.9, 0.3, 0.2) (0, 0, 0),
+    sphere (60 + 30 * Float.cos (-0.5 * t + 2), 22 + 6 * Float.sin (0.8 * t), 80 + 30 * Float.sin (-0.5 * t + 2)) 3
+      (0.95, 0.95, 0.95) (0, 0, 0) (mirror := true),
+    sphere (30 + 8 * Float.sin (1.3 * t), 4 + 10 * Float.abs (Float.sin (2.4 * t)), 115) 4 (0.2, 0.5, 0.95) (0, 0, 0)
+  ]
+  Scene.ofRows (lights ++ [
+    disk (60, 79.95, 80) (0, -1, 0) 10 (4, 4, 4.3),            -- skylight
+    plane (1, 0, 0) 0 (0.7, 0.62, 0.52),                        -- warm walls
+    plane (-1, 0, 0) (-100) (0.7, 0.62, 0.52),
+    plane (0, 0, 1) 0 (0.62, 0.6, 0.58),
+    plane (0, 0, -1) (-170) (0.1, 0.1, 0.1),
+    plane (0, 1, 0) 0 (0.42, 0.3, 0.2),                         -- wooden floor
+    plane (0, -1, 0) (-80) (0.75, 0.75, 0.75),
+    sphere (60, 10, 80) 10 (0.97, 0.97, 0.97) (0, 0, 0) (mirror := true)   -- centerpiece
+  ] ++ pyramid ++ ring ++ movers)
+
+/-- Spiral: a rotating helix tower of 300 small colored spheres (every 10th a mirror) under a
+ring of 8 colored lights (≈ 315 primitives, where the Metal BVH helps; rebuilt each frame). -/
+def spiral (t : Float := 0) : Scene :=
+  let n := 300
+  let balls := (List.range n).map fun i =>
+    let f := i.toFloat / n.toFloat
+    let a := 0.32 * i.toFloat + 0.35 * t
+    let rad := 8 + 26 * f
+    let (r, g, b) := hueRGB f
+    sphere (50 + rad * Float.cos a, 4 + 58 * f, 85 + rad * Float.sin a) 1.8
+      (0.15 + 0.8 * r, 0.15 + 0.8 * g, 0.15 + 0.8 * b) (0, 0, 0) (mirror := i % 10 == 0)
+  let lights := (List.range 8).map fun i =>
+    let a := 6.2831853 * i.toFloat / 8
+    let (r, g, b) := hueRGB (i.toFloat / 8)
+    disk (50 + 30 * Float.cos a, 79.95, 85 + 30 * Float.sin a) (0, -1, 0) 4 (7 * r + 1, 7 * g + 1, 7 * b + 1)
+  Scene.ofRows (lights ++ [
+    disk (50, 79.95, 85) (0, -1, 0) 6 (2, 2, 2.2),               -- dim white fill
+    plane (1, 0, 0) 0 (0.5, 0.5, 0.55),
+    plane (-1, 0, 0) (-100) (0.5, 0.5, 0.55),
+    plane (0, 0, 1) 0 (0.5, 0.5, 0.55),
+    plane (0, 0, -1) (-170) (0.1, 0.1, 0.1),
+    plane (0, 1, 0) 0 (0.25, 0.25, 0.28),
+    plane (0, -1, 0) (-80) (0.6, 0.6, 0.62)
+  ] ++ balls)
+
 /-- Scenes by name (CLI `--scene`): `cornell`, `showcase`, `optics`, `lights<N>` (e.g. `lights32`),
-or `spheres<N>` (e.g. `spheres1000`). -/
+`gallery`, `spiral`, or `spheres<N>` (e.g. `spheres1000`). -/
 def sceneNamed (name : String) (t : Float := 0) : Scene :=
   if name == "cornell" then cornell
   else if name == "optics" then optics
+  else if name == "gallery" then gallery t
+  else if name == "spiral" then spiral t
   else if name.startsWith "lights" then manyLights ((name.drop 6).toNat?.getD 32) t
   else if name.startsWith "spheres" then manySpheres ((name.drop 7).toNat?.getD 1000)
   else showcase t

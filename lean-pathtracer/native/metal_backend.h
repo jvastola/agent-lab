@@ -32,5 +32,8 @@ void mb_set_options(uint32_t ris, uint32_t spatial, uint32_t flags);
 // Pixels whose lighting may depend on them restart history and get 4x samples (history mode).
 void mb_set_movers(const float *bounds, uint32_t n);
 
+// BVH acceleration for closest-hit and shadow rays (default on; 0 = original linear scan).
+void mb_set_bvh(int on);
+
 // Last frame as w*h RGBA8 (CPU-visible shared memory; no copy).
 const void *mb_output(void);

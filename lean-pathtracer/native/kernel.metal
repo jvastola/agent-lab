@@ -18,7 +18,7 @@ static inline uint pcg(uint s) {
 // 24 random bits: exact in float32 and always < 1 (the 32-bit form rounds 128 values up to 1.0)
 static inline float toUnit(uint x) { return float(x >> 8u) * (1.0f / 16777216.0f); }
 
-static inline float isect(constant Prim& p, float3 o, float3 d) {
+static inline float isect(const device Prim& p, float3 o, float3 d) {
   const float eps = 1e-3f;
   if (p.a.x == 0.0f) {
     float3 oc = o - p.c.xyz; float r = p.a.z;
@@ -41,7 +41,7 @@ static inline float isect(constant Prim& p, float3 o, float3 d) {
 }
 
 // Uniform point on disk light q from two randoms.
-static inline float3 diskPoint(constant Prim& q, float u1, float u2) {
+static inline float3 diskPoint(const device Prim& q, float u1, float u2) {
   float rr = q.a.z * sqrt(u1);
   float ph = 6.2831853f * u2;
   float3 axv = fabs(q.n.x) > 0.1f ? float3(0, 1, 0) : float3(1, 0, 0);
@@ -50,24 +50,111 @@ static inline float3 diskPoint(constant Prim& q, float u1, float u2) {
   return q.c.xyz + cos(ph) * rr * lu + sin(ph) * rr * lv;
 }
 
-// Shadow test: nothing strictly between o and the light point at distance `dist`.
-static inline bool visibleTo(constant Prim* scene, uint count, float3 o, float3 wd, float dist) {
-  for (uint k = 0; k < count; ++k) {
-    float t = isect(scene[k], o, wd);
-    if (t > 0.0f && t < dist - 1e-3f) return false;
+// ---- BVH (H119) -----------------------------------------------------------------------
+// Bounded primitives (spheres, disks) live in a BVH built on the host (metal_backend.m);
+// infinite planes are tested directly. Node: bmin.w / bmax.w carry uint bits:
+// inner node → (left child index, 0), children at left and left+1; leaf → (first, count)
+// into `bidx`. bi.on = 0 falls back to the original linear scan (A/B and safety).
+struct BNode { float4 bmin; float4 bmax; };
+struct BInfo { uint nodes, nplanes, on, pad; };
+
+#define BVH_ARGS const device Prim* scene, uint count, constant BInfo& bi, const device BNode* nodes, \
+                 const device uint* bidx, const device uint* bplanes
+#define BVH_PASS scene, u.count, bi, nodes, bidx, bplanes
+
+static inline bool boxHit(BNode nd, float3 o, float3 invd, float best) {
+  float3 t1 = (nd.bmin.xyz - o) * invd, t2 = (nd.bmax.xyz - o) * invd;
+  float tmin = max(max(min(t1.x, t2.x), min(t1.y, t2.y)), min(t1.z, t2.z));
+  float tmax = min(min(max(t1.x, t2.x), max(t1.y, t2.y)), max(t1.z, t2.z));
+  return tmax >= max(tmin, 0.0f) && tmin < best;
+}
+
+// Entry distance into the box, or 1e30 if missed / farther than `best`.
+static inline float boxDist(BNode nd, float3 o, float3 invd, float best) {
+  float3 t1 = (nd.bmin.xyz - o) * invd, t2 = (nd.bmax.xyz - o) * invd;
+  float tmin = max(max(min(t1.x, t2.x), min(t1.y, t2.y)), min(t1.z, t2.z));
+  float tmax = min(min(max(t1.x, t2.x), max(t1.y, t2.y)), max(t1.z, t2.z));
+  return (tmax >= max(tmin, 0.0f) && tmin < best) ? max(tmin, 0.0f) : 1e30f;
+}
+
+// Closest hit: returns t (1e30 on miss) and the primitive index in `bk` (-1 on miss).
+static inline float closestHit(BVH_ARGS, float3 o, float3 d, thread int& bk) {
+  float best = 1e30f; bk = -1;
+  if (bi.on == 0u) {
+    for (uint k = 0; k < count; ++k) {
+      float t = isect(scene[k], o, d);
+      if (t > 0.0f && t < best) { best = t; bk = int(k); }
+    }
+    return best;
   }
-  return true;
+  for (uint i = 0; i < bi.nplanes; ++i) {
+    uint k = bplanes[i]; float t = isect(scene[k], o, d);
+    if (t > 0.0f && t < best) { best = t; bk = int(k); }
+  }
+  if (bi.nodes == 0u) return best;
+  float3 invd = 1.0f / d;
+  if (boxDist(nodes[0], o, invd, best) >= 1e30f) return best;
+  // Near-child-first: entries carry the box entry distance, so subtrees beyond the current
+  // closest hit are skipped when popped.
+  uint stack[32]; float sdist[32]; int sp = 0; stack[sp] = 0; sdist[sp] = 0.0f; sp++;
+  while (sp > 0) {
+    --sp;
+    if (sdist[sp] >= best) continue;
+    BNode nd = nodes[stack[sp]];
+    uint a = as_type<uint>(nd.bmin.w), c = as_type<uint>(nd.bmax.w);
+    if (c > 0u) {
+      for (uint j = 0; j < c; ++j) {
+        uint k = bidx[a + j]; float t = isect(scene[k], o, d);
+        if (t > 0.0f && t < best) { best = t; bk = int(k); }
+      }
+    } else {
+      float dl = boxDist(nodes[a], o, invd, best), dr = boxDist(nodes[a + 1u], o, invd, best);
+      uint nearI = a, farI = a + 1u;
+      if (dr < dl) { float tmp = dl; dl = dr; dr = tmp; nearI = a + 1u; farI = a; }
+      if (dr < 1e30f && sp < 31) { stack[sp] = farI; sdist[sp] = dr; sp++; }
+      if (dl < 1e30f && sp < 31) { stack[sp] = nearI; sdist[sp] = dl; sp++; }
+    }
+  }
+  return best;
+}
+
+// Shadow test with early exit (any hit strictly before the light point at distance `dist`).
+static inline bool occluded(BVH_ARGS, float3 o, float3 wd, float dist) {
+  float lim = dist - 1e-3f;
+  if (bi.on == 0u) {
+    for (uint k = 0; k < count; ++k) { float t = isect(scene[k], o, wd); if (t > 0.0f && t < lim) return true; }
+    return false;
+  }
+  for (uint i = 0; i < bi.nplanes; ++i) {
+    float t = isect(scene[bplanes[i]], o, wd); if (t > 0.0f && t < lim) return true;
+  }
+  if (bi.nodes == 0u) return false;
+  float3 invd = 1.0f / wd;
+  uint stack[32]; int sp = 0; stack[sp++] = 0;
+  while (sp > 0) {
+    BNode nd = nodes[stack[--sp]];
+    if (!boxHit(nd, o, invd, lim)) continue;
+    uint a = as_type<uint>(nd.bmin.w), c = as_type<uint>(nd.bmax.w);
+    if (c > 0u) {
+      for (uint j = 0; j < c; ++j) { float t = isect(scene[bidx[a + j]], o, wd); if (t > 0.0f && t < lim) return true; }
+    } else if (sp < 30) { stack[sp++] = a; stack[sp++] = a + 1u; }
+  }
+  return false;
 }
 
 static inline float lum(float3 c) { return dot(c, float3(0.2126f, 0.7152f, 0.0722f)); }
 
-kernel void trace(constant Prim* scene [[buffer(0)]],
+kernel void trace(const device Prim* scene [[buffer(0)]],
                   constant Cam& cam [[buffer(1)]],
                   constant Uni& u [[buffer(2)]],
                   device float4* accum [[buffer(3)]],
                   device uint* out [[buffer(4)]],
                   device uint* ids [[buffer(5)]],
                   constant float4* movers [[buffer(6)]],
+                  constant BInfo& bi [[buffer(7)]],
+                  const device BNode* nodes [[buffer(8)]],
+                  const device uint* bidx [[buffer(9)]],
+                  const device uint* bplanes [[buffer(10)]],
                   uint2 gid [[thread_position_in_grid]]) {
   if (gid.x >= u.w || gid.y >= u.h) return;
   uint pix = gid.y * u.w + gid.x;
@@ -79,11 +166,8 @@ kernel void trace(constant Prim* scene [[buffer(0)]],
     float cx = ((float(gid.x) + 0.5f) / float(u.w) * 2.0f - 1.0f) * u.aspect * u.tanHalf;
     float cy = (1.0f - (float(gid.y) + 0.5f) / float(u.h) * 2.0f) * u.tanHalf;
     float3 dc = normalize(cam.fwd.xyz + cx * cam.right.xyz + cy * cam.up.xyz);
-    float cbest = 1e30f; uint cid = 0;
-    for (uint k = 0; k < u.count; ++k) {
-      float t = isect(scene[k], cam.pos.xyz, dc);
-      if (t > 0.0f && t < cbest) { cbest = t; cid = k + 1; }
-    }
+    int ck; float cbest = closestHit(BVH_PASS, cam.pos.xyz, dc, ck);
+    uint cid = uint(ck + 1);
     resetPix = ids[pix] != cid;
     ids[pix] = cid;
     // Dependency tracking (input deltas → output deltas): `movers` holds the old and new
@@ -98,7 +182,7 @@ kernel void trace(constant Prim* scene [[buffer(0)]],
         float3 dv = x - b.xyz;
         if (dot(dv, dv) < 9.0f * b.w * b.w) { boost = true; break; }
         for (uint li = 0; li < u.light; ++li) {
-          constant Prim& q = scene[li];
+          const device Prim& q = scene[li];
           float3 seg = q.c.xyz - x;
           float tt = clamp(dot(b.xyz - x, seg) / dot(seg, seg), 0.0f, 1.0f);
           float3 cp = x + tt * seg - b.xyz;
@@ -121,13 +205,9 @@ kernel void trace(constant Prim* scene [[buffer(0)]],
     float3 T = 1.0f, L = 0.0f; bool spec = true;
     uint nl = u.light;   // number of lights (the scene lists them first); 0 = NEE off
     for (uint depth = 0; depth < u.maxDepth; ++depth) {
-      float best = 1e30f; int bk = -1;
-      for (uint k = 0; k < u.count; ++k) {
-        float t = isect(scene[k], o, d);
-        if (t > 0.0f && t < best) { best = t; bk = int(k); }
-      }
+      int bk; float best = closestHit(BVH_PASS, o, d, bk);
       if (bk < 0) break;
-      constant Prim& p = scene[bk];
+      const device Prim& p = scene[bk];
       float3 hp = o + best * d;
       float3 n = p.a.x == 0.0f ? (hp - p.c.xyz) / p.a.z : p.n.xyz;
       if (dot(n, d) > 0.0f) n = -n;
@@ -153,7 +233,7 @@ kernel void trace(constant Prim* scene [[buffer(0)]],
           for (uint m = 0; m < u.ris; ++m) {
             uint c1 = pcg(rs), c2 = pcg(c1), c3 = pcg(c2), c4 = pcg(c3); rs = c4;
             uint li = min(uint(toUnit(c3) * float(nl)), nl - 1);
-            constant Prim& q = scene[li];
+            const device Prim& q = scene[li];
             float3 lp = diskPoint(q, toUnit(c1), toUnit(c2));
             float3 w = lp - o;
             float d2 = dot(w, w), dist = sqrt(d2);
@@ -164,10 +244,10 @@ kernel void trace(constant Prim* scene [[buffer(0)]],
             if (wi > 0.0f && toUnit(c4) * wsum < wi) { yp = lp; yl = li; yphat = phat; have = true; }
           }
           if (have) {
-            constant Prim& q = scene[yl];
+            const device Prim& q = scene[yl];
             float3 w = yp - o;
             float d2 = dot(w, w), dist = sqrt(d2);
-            if (visibleTo(scene, u.count, o, w / dist, dist)) {
+            if (!occluded(BVH_PASS, o, w / dist, dist)) {
               float cs = dot(n, w) / dist, cn = dot(q.n.xyz, w) / dist;
               float3 F = q.emit.xyz * (cs * (-cn) / (d2 * M_PI_F));   // BRDF/π; T holds albedo
               L += T * F / yphat * (wsum / float(u.ris));
@@ -175,7 +255,7 @@ kernel void trace(constant Prim* scene [[buffer(0)]],
           }
         } else if (nl > 0 && p.emit.x == 0.0f && p.emit.y == 0.0f && p.emit.z == 0.0f) {
           uint li = min(uint(toUnit(b3) * float(nl)), nl - 1);
-          constant Prim& q = scene[li];
+          const device Prim& q = scene[li];
           float rr = q.a.z * sqrt(toUnit(b1));
           float ph = 6.2831853f * toUnit(b2);
           float3 axv = fabs(q.n.x) > 0.1f ? float3(0, 1, 0) : float3(1, 0, 0);
@@ -188,12 +268,7 @@ kernel void trace(constant Prim* scene [[buffer(0)]],
           float cn = dot(q.n.xyz, w) / dist;
           if (cs > 0.0f && cn < 0.0f) {
             float3 wd = w / dist;
-            float sbest = 0.0f; bool shit = false;
-            for (uint k = 0; k < u.count; ++k) {
-              float t = isect(scene[k], o, wd);
-              if (t > 0.0f && (!shit || t < sbest)) { sbest = t; shit = true; }
-            }
-            if (!shit || sbest >= dist - 1e-3f) {
+            if (!occluded(BVH_PASS, o, wd, dist)) {
               // /pi: throughput holds albedo, the diffuse BRDF's 1/pi survives the pdf reciprocal
               // area pdf 1/(pi R^2), BRDF 1/pi, light chosen with prob 1/nl
               L += T * q.emit.xyz * (cs * (-cn) / d2 * q.a.z * q.a.z * float(nl));

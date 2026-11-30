@@ -64,3 +64,4 @@ H115	A live parameter overlay adds < 0.5 ms per frame	unassigned	PROPOSED	yes	va
 H116	Optics kernels agree across backends like the renderer does	unassigned	PROPOSED	yes	validate/H116.sh
 H117	Real-time mode stays within a per-scene error budget of the reference pipeline	unassigned	PROPOSED	yes	validate/H117.sh
 H118	Each real-time approximation can be disabled and its measured bias matches its declared contract	unassigned	PROPOSED	yes	validate/H118.sh
+H119	Metal BVH removes the linear per-object cost (>= 5x on large scenes)	main	PARTIAL	yes	validate/H119.sh
