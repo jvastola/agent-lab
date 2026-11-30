@@ -1,6 +1,7 @@
 import PathTracer.AnalyticBench
 import PathTracer.App
 import PathTracer.Mesh
+import PathTracer.Raster
 
 open PathTracer
 
@@ -16,6 +17,7 @@ def usage : String := "usage:
   pathtracer h49 [W H]                H49: analytic direct light vs NEE, C backend (directBench)
   pathtracer h39 [W H]                H39: light-grid culling A/B, C backend (lightBench)
   pathtracer render [W H SPP] [out.ppm]  original verified offline renderer
+  pathtracer raster [W H] [--cpu]  G-buffer raster vs ray-cast IDs + timings (H47/H48)
   pathtracer h52 [W H SPP]  tessellated-vs-analytic sphere convergence (H52, C backend)"
 
 def main (args : List String) : IO Unit := do
@@ -38,6 +40,7 @@ def main (args : List String) : IO Unit := do
     let code ← App.check (nums[0]?.getD 320) (nums[1]?.getD 180) (nums[2]?.getD 256) 1.5 skipMetal
       (useNee := !args.contains "--no-nee")
     if code != 0 then IO.Process.exit code.toUInt8
+  | some "raster" => App.raster (nums[0]?.getD 640) (nums[1]?.getD 360) (args.contains "--cpu")
   | some "h52" =>
     let code ← PathTracer.Mesh.h52 (nums[0]?.getD 320) (nums[1]?.getD 180) (nums[2]?.getD 256)
     if code != 0 then IO.Process.exit code.toUInt8

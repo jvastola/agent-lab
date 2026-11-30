@@ -181,11 +181,43 @@ def optics : Scene := Scene.ofRows [
   plane (0, 0, -1) (-35) (0.9, 0.75, 0.2)
 ]
 
-/-- Scenes by name (CLI `--scene`): `cornell`, `showcase`, or `lights<N>` (e.g. `lights32`). -/
+/-- Smallest grid dimension with `g^3 >= n` (for `manySpheres`). -/
+def gridDim (n : Nat) : Nat :=
+  match [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].find? (fun g => n ≤ g * g * g) with
+  | some g => g
+  | none => n
+
+/-- Room box with `n` small spheres on a grid (G-buffer scaling scene, H48):
+one disk light, the 6 walls, then `n` spheres of radius ~2. -/
+def manySpheres (n : Nat) : Scene :=
+  let n := max 1 n
+  let g := gridDim n
+  let r : Float := 2.0
+  let balls := (List.range n).map fun i =>
+    let ix := i % g
+    let iy := (i / g) % g
+    let iz := i / (g * g)
+    let x := 8 + 84 * ix.toFloat / (max 1 (g - 1)).toFloat
+    let y := 8 + 64 * iy.toFloat / (max 1 (g - 1)).toFloat
+    let z := 8 + 154 * iz.toFloat / (max 1 (g - 1)).toFloat
+    let (cr, cg, cb) := hueRGB (i.toFloat / n.toFloat)
+    sphere (x, y, z) r (0.7 * cr + 0.15, 0.7 * cg + 0.15, 0.7 * cb + 0.15) (0, 0, 0)
+  Scene.ofRows (disk (50, 79.95, 80) (0, -1, 0) 22 (12, 12, 12) :: [
+    plane (1, 0, 0) 0 (0.75, 0.25, 0.25),
+    plane (-1, 0, 0) (-100) (0.25, 0.25, 0.75),
+    plane (0, 0, 1) 0 (0.75, 0.75, 0.75),
+    plane (0, 0, -1) (-170) (0.1, 0.1, 0.1),
+    plane (0, 1, 0) 0 (0.75, 0.75, 0.75),
+    plane (0, -1, 0) (-80) (0.75, 0.75, 0.75)
+  ] ++ balls)
+
+/-- Scenes by name (CLI `--scene`): `cornell`, `showcase`, `optics`, `lights<N>` (e.g. `lights32`),
+or `spheres<N>` (e.g. `spheres1000`). -/
 def sceneNamed (name : String) (t : Float := 0) : Scene :=
   if name == "cornell" then cornell
   else if name == "optics" then optics
   else if name.startsWith "lights" then manyLights ((name.drop 6).toNat?.getD 32) t
+  else if name.startsWith "spheres" then manySpheres ((name.drop 7).toNat?.getD 1000)
   else showcase t
 
 /-- Scene delta for dependency tracking: the old and new bounds (`cx cy cz r`) of every

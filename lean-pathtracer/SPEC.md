@@ -381,3 +381,19 @@ Not done yet: ReSTIR spatial reuse (H37) and temporal reservoir reuse.
 | H42 | ReSTIR spatial reuse (biased variant) | **REFUTED**: 0.83x efficiency, bias 6.19 levels (not merged) |
 
 Details: `hypotheses/INTEGRATION_REPORT.md`; reports in `reports/2026-11-29-w{A..E}-*.md`.
+
+## Update (2026-11-29, round 7: raster G-buffer fixed and merged)
+
+- **Bug (wA, H47 inconclusive):** C `RCam` was `float[3]` × 4 + 2 floats (56 bytes) while Metal's
+  `Cam` is 4 × `float4` (64 bytes): the GPU read every camera vector at a shifted offset and the last
+  8 bytes from uninitialized memory, so runs matched ray-cast IDs 100/0/1/100/0/0 %. Fixed with a
+  64-byte GPU struct (zero-initialized) and `_Static_assert`s on struct sizes (the P9 failure class:
+  one layout declared in several places).
+- **H47 CONFIRMED** (main tree, 3/3 runs): raster vs ray-cast object IDs 100.000% identical on
+  showcase, lights32, lights128; spheres1000: 2 of 230,400 pixels differ (silhouettes).
+- **H48 CONFIRMED** (main tree, 3/3 runs): raster/ray-cast time ratio 0.44–0.64 at 1007 primitives
+  (raster faster) vs 0.8–6.1 at 15 (noisy, raster usually slower).
+- Framework lesson: GPU validations are now run ≥ 3 times and must pass every time (the original
+  H47 script passed on a lucky run).
+- One full `check` failed transiently while a viewer ran `--depth 8000` on the same GPU; two
+  re-runs passed 12/12. Suspected cause: watchdog on a long single dispatch under contention.

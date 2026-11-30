@@ -1,8 +1,8 @@
 id	title	owner	status	needs_gpu	validate
 H39	Coplanar light culling removes most light-intersection cost with many lights (C, then Metal)	wE	CONFIRMED	no	validate/H39.sh
 H42	ReSTIR spatial reuse cuts direct-light rmse further at equal time (Metal)	wD	REFUTED	yes	validate/H42.sh
-H47	Raster G-buffer (sphere impostors) matches ray-cast primary hits	wA	INCONCLUSIVE	yes	validate/H47.sh
-H48	Raster primary pass cheaper than ray-cast and scales better with object count	wA	INCONCLUSIVE	yes	validate/H48.sh
+H47	Raster G-buffer (sphere impostors) matches ray-cast primary hits	wA	CONFIRMED	yes	validate/H47.sh
+H48	Raster primary pass cheaper than ray-cast and scales better with object count	wA	CONFIRMED	yes	validate/H48.sh
 H49	Analytic unshadowed disk lighting + stochastic shadow ratio beats NEE on direct light (C)	wE	CONFIRMED	no	validate/H49.sh
 H52	Tessellated sphere converges to the analytic sphere (C backend)	wB	CONFIRMED	no	validate/H52.sh
 H58	LOD DAG cut under monotone error is an exact cover (Lean)	wC	CONFIRMED	no	validate/H58.sh

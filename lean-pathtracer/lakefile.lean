@@ -54,6 +54,16 @@ target native.o pkg : FilePath := do
     #["-I", leanInc, "-I/opt/homebrew/include/SDL2", "-D_THREAD_SAFE", "-isysroot", sdk]
     #["-O3", "-fobjc-arc", "-ffast-math", "-mcpu=apple-m1"] "/usr/bin/clang"
 
+/-- The raster G-buffer backend (Metal render + compute, CPU fallback). -/
+target raster.o pkg : FilePath := do
+  let src ← inputTextFile <| pkg.dir / "native" / "raster.m"
+  let _hdr ← inputTextFile <| pkg.dir / "native" / "raster.h"
+  let leanInc := (← getLeanIncludeDir).toString
+  let sdk ← getMacSDK
+  buildO (pkg.buildDir / "native" / "raster.o") src
+    #["-I", leanInc, "-isysroot", sdk]
+    #["-O3", "-fobjc-arc", "-ffast-math", "-mcpu=apple-m1"] "/usr/bin/clang"
+
 /-- The Metal backend, shared by the Lean FFI (`native.o`) and `sdl-host`. -/
 target metal_backend.o pkg : FilePath := do
   let src ← inputTextFile <| pkg.dir / "native" / "metal_backend.m"
@@ -64,7 +74,7 @@ target metal_backend.o pkg : FilePath := do
 @[default_target]
 lean_exe pathtracer where
   root := `Main
-  moreLinkObjs := #[native.o, metal_backend.o]
+  moreLinkObjs := #[native.o, metal_backend.o, raster.o]
   moreLinkArgs := #["-F", macSDK ++ "/System/Library/Frameworks", "-F", cltSDK ++ "/System/Library/Frameworks",
     "-L", macSDK ++ "/usr/lib", "-L", cltSDK ++ "/usr/lib",
     "-L/opt/homebrew/lib", "-lSDL2", "-framework", "Metal",

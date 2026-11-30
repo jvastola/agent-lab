@@ -37,6 +37,29 @@ per-pixel object-ID history reset). -/
 /-- Copy the last rendered RGBA frame back (for screenshots and tests). backend: 1 metal, 2 C. -/
 @[extern "pt_read_rgba"] opaque readRGBA (backend : UInt32) : IO ByteArray
 
+/-! Rasterized G-buffer (`native/raster.m`): backend 0 = Metal, 1 = CPU; mode 0 = raster, 1 = ray-cast. -/
+
+/-- 1 when a Metal device is available, 0 otherwise. -/
+@[extern "pt_raster_has_metal"] opaque rasterHasMetal : IO UInt32
+
+/-- Compile the raster shaders, allocate `w*h` buffers, load the scene. -/
+@[extern "pt_raster_init"] opaque rasterInit (src : @& String) (scene : @& FloatArray) (w h : UInt32) : IO Unit
+
+/-- Replace the scene (same layout as the path tracer). -/
+@[extern "pt_raster_set_scene"] opaque rasterSetScene (scene : @& FloatArray) : IO Unit
+
+/-- Run one blocking primary pass, filling that mode's buffers. -/
+@[extern "pt_raster_run"] opaque rasterRun (backend mode : UInt32) (cam : @& FloatArray) : IO Unit
+
+/-- Object IDs (primitive index + 1, 0 = miss), 4 bytes LE per pixel. -/
+@[extern "pt_raster_ids"] opaque rasterIds (mode : UInt32) : IO ByteArray
+
+/-- Ray t per pixel (0 on miss). -/
+@[extern "pt_raster_depths"] opaque rasterDepths (mode : UInt32) : IO FloatArray
+
+/-- Shading normal, 3 floats per pixel. -/
+@[extern "pt_raster_normals"] opaque rasterNormals (mode : UInt32) : IO FloatArray
+
 end PathTracer.FFI
 
 /-- H49: analytic unshadowed + stochastic shadow ratio in the C backend (0 off, 1 on). -/
