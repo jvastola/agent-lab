@@ -1,0 +1,110 @@
+{
+    "mmlu_pro_biology": {
+        "name": "mmlu_pro_biology",
+        "alias": "biology",
+        "sample_len": 1,
+        "exact_match,custom-extract": 0.0,
+        "exact_match_stderr,custom-extract": "N/A"
+    },
+    "mmlu_pro_business": {
+        "name": "mmlu_pro_business",
+        "alias": "business",
+        "sample_len": 1,
+        "exact_match,custom-extract": 1.0,
+        "exact_match_stderr,custom-extract": "N/A"
+    },
+    "mmlu_pro_chemistry": {
+        "name": "mmlu_pro_chemistry",
+        "alias": "chemistry",
+        "sample_len": 1,
+        "exact_match,custom-extract": 1.0,
+        "exact_match_stderr,custom-extract": "N/A"
+    },
+    "mmlu_pro_computer_science": {
+        "name": "mmlu_pro_computer_science",
+        "alias": "computer_science",
+        "sample_len": 1,
+        "exact_match,custom-extract": 0.0,
+        "exact_match_stderr,custom-extract": "N/A"
+    },
+    "mmlu_pro_economics": {
+        "name": "mmlu_pro_economics",
+        "alias": "economics",
+        "sample_len": 1,
+        "exact_match,custom-extract": 1.0,
+        "exact_match_stderr,custom-extract": "N/A"
+    },
+    "mmlu_pro_engineering": {
+        "name": "mmlu_pro_engineering",
+        "alias": "engineering",
+        "sample_len": 1,
+        "exact_match,custom-extract": 1.0,
+        "exact_match_stderr,custom-extract": "N/A"
+    },
+    "mmlu_pro_health": {
+        "name": "mmlu_pro_health",
+        "alias": "health",
+        "sample_len": 1,
+        "exact_match,custom-extract": 0.0,
+        "exact_match_stderr,custom-extract": "N/A"
+    },
+    "mmlu_pro_history": {
+        "name": "mmlu_pro_history",
+        "alias": "history",
+        "sample_len": 1,
+        "exact_match,custom-extract": 0.0,
+        "exact_match_stderr,custom-extract": "N/A"
+    },
+    "mmlu_pro_law": {
+        "name": "mmlu_pro_law",
+        "alias": "law",
+        "sample_len": 1,
+        "exact_match,custom-extract": 0.0,
+        "exact_match_stderr,custom-extract": "N/A"
+    },
+    "mmlu_pro_math": {
+        "name": "mmlu_pro_math",
+        "alias": "math",
+        "sample_len": 1,
+        "exact_match,custom-extract": 0.0,
+        "exact_match_stderr,custom-extract": "N/A"
+    },
+    "mmlu_pro_other": {
+        "name": "mmlu_pro_other",
+        "alias": "other",
+        "sample_len": 1,
+        "exact_match,custom-extract": 1.0,
+        "exact_match_stderr,custom-extract": "N/A"
+    },
+    "mmlu_pro_philosophy": {
+        "name": "mmlu_pro_philosophy",
+        "alias": "philosophy",
+        "sample_len": 1,
+        "exact_match,custom-extract": 1.0,
+        "exact_match_stderr,custom-extract": "N/A"
+    },
+    "mmlu_pro_physics": {
+        "name": "mmlu_pro_physics",
+        "alias": "physics",
+        "sample_len": 1,
+        "exact_match,custom-extract": 0.0,
+        "exact_match_stderr,custom-extract": "N/A"
+    },
+    "mmlu_pro_psychology": {
+        "name": "mmlu_pro_psychology",
+        "alias": "psychology",
+        "sample_len": 1,
+        "exact_match,custom-extract": 0.0,
+        "exact_match_stderr,custom-extract": "N/A"
+    },
+    "mmlu_pro": {
+        "alias": "mmlu_pro",
+        "name": "mmlu_pro",
+        "sample_len": 14,
+        "exact_match,custom-extract": 0.42857142857142855,
+        "exact_match_stderr,custom-extract": "N/A",
+        "sample_count": {
+            "exact_match,custom-extract": 14
+        }
+    }
+}

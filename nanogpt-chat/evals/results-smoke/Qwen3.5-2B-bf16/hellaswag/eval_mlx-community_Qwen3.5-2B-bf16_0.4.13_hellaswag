@@ -1,0 +1,11 @@
+{
+    "hellaswag": {
+        "name": "hellaswag",
+        "alias": "hellaswag",
+        "sample_len": 5,
+        "acc,none": 0.4,
+        "acc_stderr,none": 0.24494897427831783,
+        "acc_norm,none": 0.6,
+        "acc_norm_stderr,none": 0.24494897427831783
+    }
+}

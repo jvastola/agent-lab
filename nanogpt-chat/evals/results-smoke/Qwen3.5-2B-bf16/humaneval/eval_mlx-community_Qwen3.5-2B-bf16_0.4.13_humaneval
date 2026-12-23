@@ -1,0 +1,9 @@
+{
+    "humaneval": {
+        "name": "humaneval",
+        "alias": "humaneval",
+        "sample_len": 1,
+        "pass@1,create_test": 0.0,
+        "pass@1_stderr,create_test": "N/A"
+    }
+}

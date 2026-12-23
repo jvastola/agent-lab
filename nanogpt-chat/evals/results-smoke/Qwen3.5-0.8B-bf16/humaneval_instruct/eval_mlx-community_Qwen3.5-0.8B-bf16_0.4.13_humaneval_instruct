@@ -1,0 +1,9 @@
+{
+    "humaneval_instruct": {
+        "name": "humaneval_instruct",
+        "alias": "humaneval_instruct",
+        "sample_len": 8,
+        "pass@1,create_test": 0.625,
+        "pass@1_stderr,create_test": 0.18298126367784995
+    }
+}

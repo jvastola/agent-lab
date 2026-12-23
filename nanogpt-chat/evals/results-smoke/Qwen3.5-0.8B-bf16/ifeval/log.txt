@@ -1,0 +1,21 @@
+Fetching 10 files:   0%|          | 0/10 [00:00<?, ?it/s]Fetching 10 files: 100%|██████████| 10/10 [00:00<00:00, 1755.60it/s]
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+  0%|          | 0/2 [00:00<?, ?it/s]100%|██████████| 2/2 [00:00<00:00, 130.26it/s]
+[batch_generate] Finished processing 0/2 ...[batch_generate] Finished processing 1/2 ...[batch_generate] Finished processing 2/2 ...[batch_generate] Finished processing 2/2
+[batch_generate] Prompt: 137 tokens, 333.295 tokens-per-sec
+[batch_generate] Generation: 987 tokens, 29.991 tokens-per-sec
+[batch_generate] Peak memory: 1.794 GB
+Results:
+{
+    "name": "ifeval",
+    "alias": "ifeval",
+    "sample_len": 2,
+    "prompt_level_strict_acc,none": 0.5,
+    "prompt_level_strict_acc_stderr,none": 0.5,
+    "inst_level_strict_acc,none": 0.5,
+    "inst_level_strict_acc_stderr,none": "N/A",
+    "prompt_level_loose_acc,none": 0.5,
+    "prompt_level_loose_acc_stderr,none": 0.5,
+    "inst_level_loose_acc,none": 0.5,
+    "inst_level_loose_acc_stderr,none": "N/A"
+}

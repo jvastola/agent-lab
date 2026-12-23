@@ -1,0 +1,16 @@
+Fetching 10 files:   0%|          | 0/10 [00:00<?, ?it/s]Fetching 10 files: 100%|██████████| 10/10 [00:00<00:00, 1089.66it/s]
+W1130 17:09:40.581000 57196 torch/distributed/elastic/multiprocessing/redirects.py:35] NOTE: Redirects are currently not supported in MacOs.
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+  0%|          | 0/8 [00:00<?, ?it/s]100%|██████████| 8/8 [00:00<00:00, 348.84it/s]
+[batch_generate] Finished processing 0/8 ...[batch_generate] Finished processing 1/8 ...[batch_generate] Finished processing 2/8 ...[batch_generate] Finished processing 3/8 ...[batch_generate] Finished processing 4/8 ...[batch_generate] Finished processing 5/8 ...[batch_generate] Finished processing 6/8 ...[batch_generate] Finished processing 7/8 ...[batch_generate] Finished processing 8/8 ...[batch_generate] Finished processing 8/8
+[batch_generate] Prompt: 2040 tokens, 985.775 tokens-per-sec
+[batch_generate] Generation: 3500 tokens, 67.065 tokens-per-sec
+[batch_generate] Peak memory: 2.813 GB
+Results:
+{
+    "name": "humaneval_instruct",
+    "alias": "humaneval_instruct",
+    "sample_len": 8,
+    "pass@1,create_test": 0.625,
+    "pass@1_stderr,create_test": 0.18298126367784995
+}

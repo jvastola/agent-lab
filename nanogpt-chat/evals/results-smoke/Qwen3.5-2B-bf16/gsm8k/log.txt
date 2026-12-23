@@ -1,0 +1,31 @@
+Fetching 10 files:   0%|          | 0/10 [00:00<?, ?it/s]Fetching 10 files: 100%|██████████| 10/10 [00:00<00:00, 1377.21it/s]
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+python3(62303) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+  0%|          | 0/2 [00:00<?, ?it/s]100%|██████████| 2/2 [00:00<00:00, 23.50it/s]
+python3(62605) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+python3(62607) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+python3(62608) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+python3(62609) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+python3(62610) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+python3(62612) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+python3(62613) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+python3(62630) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+python3(62631) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+python3(62632) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+python3(62633) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+python3(62634) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+python3(62635) MallocStackLogging: can't turn off malloc stack logging because it was not enabled.
+[batch_generate] Finished processing 0/2 ...[batch_generate] Finished processing 1/2 ...[batch_generate] Finished processing 2/2 ...[batch_generate] Finished processing 2/2
+[batch_generate] Prompt: 2406 tokens, 149.694 tokens-per-sec
+[batch_generate] Generation: 299 tokens, 7.771 tokens-per-sec
+[batch_generate] Peak memory: 4.878 GB
+Results:
+{
+    "name": "gsm8k",
+    "alias": "gsm8k",
+    "sample_len": 2,
+    "exact_match,strict-match": 0.0,
+    "exact_match_stderr,strict-match": 0.0,
+    "exact_match,flexible-extract": 1.0,
+    "exact_match_stderr,flexible-extract": 0.0
+}

@@ -1,0 +1,2 @@
+iter,train_loss,val_loss,lr,elapsed_s
+0,9.7428,9.7396,1e-05,17

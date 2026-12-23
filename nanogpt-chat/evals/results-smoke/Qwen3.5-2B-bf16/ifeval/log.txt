@@ -1,0 +1,33 @@
+Fetching 10 files:   0%|          | 0/10 [00:00<?, ?it/s]Fetching 10 files: 100%|██████████| 10/10 [00:00<00:00, 3341.28it/s]
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+  0%|          | 0/2 [00:00<?, ?it/s]100%|██████████| 2/2 [00:00<00:00, 36.40it/s]
+[batch_generate] Finished processing 0/2 ...[batch_generate] Finished processing 1/2 ...[batch_generate] Finished processing 2/2 ...[batch_generate] Finished processing 2/2
+[batch_generate] Prompt: 137 tokens, 12.670 tokens-per-sec
+[batch_generate] Generation: 480 tokens, 8.643 tokens-per-sec
+[batch_generate] Peak memory: 3.979 GB
+Traceback (most recent call last):
+  File "/Users/jv/projects/agent-lab/nanogpt-chat/.venv/bin/mlx_lm.evaluate", line 10, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "/Users/jv/projects/agent-lab/nanogpt-chat/.venv/lib/python3.12/site-packages/mlx_lm/evaluate.py", line 500, in main
+    results = lm_eval.simple_evaluate(
+              ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/jv/projects/agent-lab/nanogpt-chat/.venv/lib/python3.12/site-packages/lm_eval/utils.py", line 580, in _wrapper
+    return fn(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^
+  File "/Users/jv/projects/agent-lab/nanogpt-chat/.venv/lib/python3.12/site-packages/lm_eval/evaluator.py", line 363, in simple_evaluate
+    results = evaluate(
+              ^^^^^^^^^
+  File "/Users/jv/projects/agent-lab/nanogpt-chat/.venv/lib/python3.12/site-packages/lm_eval/utils.py", line 580, in _wrapper
+    return fn(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^
+  File "/Users/jv/projects/agent-lab/nanogpt-chat/.venv/lib/python3.12/site-packages/lm_eval/evaluator.py", line 600, in evaluate
+    resps = getattr(lm, reqtype)(cloned_reqs)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/jv/projects/agent-lab/nanogpt-chat/.venv/lib/python3.12/site-packages/mlx_lm/evaluate.py", line 363, in generate_until
+    completions[e] = _rstrip_until(text, opt["until"])
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/jv/projects/agent-lab/nanogpt-chat/.venv/lib/python3.12/site-packages/mlx_lm/evaluate.py", line 38, in _rstrip_until
+    return s[: min(f)]
+               ^^^^^^
+ValueError: min() iterable argument is empty

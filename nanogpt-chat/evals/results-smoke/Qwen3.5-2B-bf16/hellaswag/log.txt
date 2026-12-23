@@ -1,0 +1,14 @@
+Fetching 10 files:   0%|          | 0/10 [00:00<?, ?it/s]Fetching 10 files: 100%|██████████| 10/10 [00:00<00:00, 1546.12it/s]
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+  0%|          | 0/5 [00:00<?, ?it/s]100%|██████████| 5/5 [00:00<00:00, 2962.50it/s]
+  0%|          | 0/5 [00:00<?, ?it/s] 20%|██        | 1/5 [00:01<00:06,  1.58s/it] 40%|████      | 2/5 [00:02<00:03,  1.18s/it] 60%|██████    | 3/5 [00:03<00:02,  1.13s/it] 80%|████████  | 4/5 [00:04<00:01,  1.00s/it]100%|██████████| 5/5 [00:05<00:00,  1.06it/s]100%|██████████| 5/5 [00:05<00:00,  1.04s/it]
+Results:
+{
+    "name": "hellaswag",
+    "alias": "hellaswag",
+    "sample_len": 5,
+    "acc,none": 0.4,
+    "acc_stderr,none": 0.24494897427831783,
+    "acc_norm,none": 0.6,
+    "acc_norm_stderr,none": 0.24494897427831783
+}

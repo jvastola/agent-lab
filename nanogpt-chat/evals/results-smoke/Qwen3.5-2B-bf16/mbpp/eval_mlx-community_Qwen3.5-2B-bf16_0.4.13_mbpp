@@ -1,0 +1,9 @@
+{
+    "mbpp": {
+        "name": "mbpp",
+        "alias": "mbpp",
+        "sample_len": 2,
+        "pass_at_1,none": 0.0,
+        "pass_at_1_stderr,none": 0.0
+    }
+}

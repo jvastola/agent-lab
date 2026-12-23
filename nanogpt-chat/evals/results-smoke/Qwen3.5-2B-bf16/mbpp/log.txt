@@ -1,0 +1,16 @@
+Fetching 10 files:   0%|          | 0/10 [00:00<?, ?it/s]Fetching 10 files: 100%|██████████| 10/10 [00:00<00:00, 1223.40it/s]
+W1130 17:28:26.125000 65008 torch/distributed/elastic/multiprocessing/redirects.py:35] NOTE: Redirects are currently not supported in MacOs.
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+  0%|          | 0/2 [00:00<?, ?it/s]100%|██████████| 2/2 [00:00<00:00, 58.25it/s]
+[batch_generate] Finished processing 0/2 ...[batch_generate] Finished processing 1/2 ...[batch_generate] Finished processing 2/2 ...[batch_generate] Finished processing 2/2
+[batch_generate] Prompt: 1471 tokens, 93.843 tokens-per-sec
+[batch_generate] Generation: 1357 tokens, 4.287 tokens-per-sec
+[batch_generate] Peak memory: 4.690 GB
+Results:
+{
+    "name": "mbpp",
+    "alias": "mbpp",
+    "sample_len": 2,
+    "pass_at_1,none": 0.0,
+    "pass_at_1_stderr,none": 0.0
+}

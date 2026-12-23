@@ -1,0 +1,129 @@
+Fetching 10 files:   0%|          | 0/10 [00:00<?, ?it/s]Fetching 10 files: 100%|██████████| 10/10 [00:00<00:00, 1558.41it/s]
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+  0%|          | 0/1 [00:00<?, ?it/s]100%|██████████| 1/1 [00:00<00:00, 15.60it/s]
+  0%|          | 0/1 [00:00<?, ?it/s]100%|██████████| 1/1 [00:00<00:00, 1557.48it/s]
+  0%|          | 0/1 [00:00<?, ?it/s]100%|██████████| 1/1 [00:00<00:00, 1499.04it/s]
+  0%|          | 0/1 [00:00<?, ?it/s]100%|██████████| 1/1 [00:00<00:00, 1453.83it/s]
+  0%|          | 0/1 [00:00<?, ?it/s]100%|██████████| 1/1 [00:00<00:00, 820.32it/s]
+  0%|          | 0/1 [00:00<?, ?it/s]100%|██████████| 1/1 [00:00<00:00, 1193.26it/s]
+  0%|          | 0/1 [00:00<?, ?it/s]100%|██████████| 1/1 [00:00<00:00, 255.31it/s]
+  0%|          | 0/1 [00:00<?, ?it/s]100%|██████████| 1/1 [00:00<00:00, 1952.66it/s]
+  0%|          | 0/1 [00:00<?, ?it/s]100%|██████████| 1/1 [00:00<00:00, 1796.28it/s]
+  0%|          | 0/1 [00:00<?, ?it/s]100%|██████████| 1/1 [00:00<00:00, 2149.82it/s]
+  0%|          | 0/1 [00:00<?, ?it/s]100%|██████████| 1/1 [00:00<00:00, 1750.54it/s]
+  0%|          | 0/1 [00:00<?, ?it/s]100%|██████████| 1/1 [00:00<00:00, 2278.27it/s]
+  0%|          | 0/1 [00:00<?, ?it/s]100%|██████████| 1/1 [00:00<00:00, 1908.24it/s]
+  0%|          | 0/1 [00:00<?, ?it/s]100%|██████████| 1/1 [00:00<00:00, 2141.04it/s]
+[batch_generate] Finished processing 0/14 ...[batch_generate] Finished processing 1/14 ...[batch_generate] Finished processing 2/14 ...[batch_generate] Finished processing 3/14 ...[batch_generate] Finished processing 4/14 ...[batch_generate] Finished processing 5/14 ...[batch_generate] Finished processing 6/14 ...[batch_generate] Finished processing 7/14 ...[batch_generate] Finished processing 8/14 ...[batch_generate] Finished processing 9/14 ...[batch_generate] Finished processing 10/14 ...[batch_generate] Finished processing 11/14 ...[batch_generate] Finished processing 12/14 ...[batch_generate] Finished processing 13/14 ...[batch_generate] Finished processing 14/14 ...[batch_generate] Finished processing 14/14
+[batch_generate] Prompt: 19227 tokens, 713.308 tokens-per-sec
+[batch_generate] Generation: 5971 tokens, 67.478 tokens-per-sec
+[batch_generate] Peak memory: 6.427 GB
+Results:
+{
+    "name": "mmlu_pro_biology",
+    "alias": "biology",
+    "sample_len": 1,
+    "exact_match,custom-extract": 0.0,
+    "exact_match_stderr,custom-extract": "N/A"
+}
+{
+    "name": "mmlu_pro_business",
+    "alias": "business",
+    "sample_len": 1,
+    "exact_match,custom-extract": 0.0,
+    "exact_match_stderr,custom-extract": "N/A"
+}
+{
+    "name": "mmlu_pro_chemistry",
+    "alias": "chemistry",
+    "sample_len": 1,
+    "exact_match,custom-extract": 0.0,
+    "exact_match_stderr,custom-extract": "N/A"
+}
+{
+    "name": "mmlu_pro_computer_science",
+    "alias": "computer_science",
+    "sample_len": 1,
+    "exact_match,custom-extract": 0.0,
+    "exact_match_stderr,custom-extract": "N/A"
+}
+{
+    "name": "mmlu_pro_economics",
+    "alias": "economics",
+    "sample_len": 1,
+    "exact_match,custom-extract": 0.0,
+    "exact_match_stderr,custom-extract": "N/A"
+}
+{
+    "name": "mmlu_pro_engineering",
+    "alias": "engineering",
+    "sample_len": 1,
+    "exact_match,custom-extract": 0.0,
+    "exact_match_stderr,custom-extract": "N/A"
+}
+{
+    "name": "mmlu_pro_health",
+    "alias": "health",
+    "sample_len": 1,
+    "exact_match,custom-extract": 1.0,
+    "exact_match_stderr,custom-extract": "N/A"
+}
+{
+    "name": "mmlu_pro_history",
+    "alias": "history",
+    "sample_len": 1,
+    "exact_match,custom-extract": 0.0,
+    "exact_match_stderr,custom-extract": "N/A"
+}
+{
+    "name": "mmlu_pro_law",
+    "alias": "law",
+    "sample_len": 1,
+    "exact_match,custom-extract": 0.0,
+    "exact_match_stderr,custom-extract": "N/A"
+}
+{
+    "name": "mmlu_pro_math",
+    "alias": "math",
+    "sample_len": 1,
+    "exact_match,custom-extract": 0.0,
+    "exact_match_stderr,custom-extract": "N/A"
+}
+{
+    "name": "mmlu_pro_other",
+    "alias": "other",
+    "sample_len": 1,
+    "exact_match,custom-extract": 1.0,
+    "exact_match_stderr,custom-extract": "N/A"
+}
+{
+    "name": "mmlu_pro_philosophy",
+    "alias": "philosophy",
+    "sample_len": 1,
+    "exact_match,custom-extract": 0.0,
+    "exact_match_stderr,custom-extract": "N/A"
+}
+{
+    "name": "mmlu_pro_physics",
+    "alias": "physics",
+    "sample_len": 1,
+    "exact_match,custom-extract": 0.0,
+    "exact_match_stderr,custom-extract": "N/A"
+}
+{
+    "name": "mmlu_pro_psychology",
+    "alias": "psychology",
+    "sample_len": 1,
+    "exact_match,custom-extract": 1.0,
+    "exact_match_stderr,custom-extract": "N/A"
+}
+{
+    "alias": "mmlu_pro",
+    "name": "mmlu_pro",
+    "sample_len": 14,
+    "exact_match,custom-extract": 0.21428571428571427,
+    "exact_match_stderr,custom-extract": "N/A",
+    "sample_count": {
+        "exact_match,custom-extract": 14
+    }
+}

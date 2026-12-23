@@ -1,0 +1,9 @@
+{
+    "mbpp_instruct": {
+        "name": "mbpp_instruct",
+        "alias": "mbpp_instruct",
+        "sample_len": 10,
+        "pass_at_1,extract_code": 0.2,
+        "pass_at_1_stderr,extract_code": 0.13333333333333333
+    }
+}

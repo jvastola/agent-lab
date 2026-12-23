@@ -1,0 +1,11 @@
+{
+    "arc_challenge": {
+        "name": "arc_challenge",
+        "alias": "arc_challenge",
+        "sample_len": 5,
+        "acc,none": 0.2,
+        "acc_stderr,none": 0.2,
+        "acc_norm,none": 0.4,
+        "acc_norm_stderr,none": 0.24494897427831783
+    }
+}

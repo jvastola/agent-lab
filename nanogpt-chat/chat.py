@@ -16,7 +16,8 @@ import torch
 from tokenizers import Tokenizer
 
 from model import GPT, GPTConfig
-from prepare import ASSISTANT, END, EOT, USER
+from prepare import ASSISTANT, END, END_THINK, END_TOOL_CALL, EOT, THINK, TOOL, TOOL_CALL, ULTRA, USER
+import sampling as SP
 from train import pick_device
 
 
@@ -25,26 +26,39 @@ def load(out_dir: str, data_dir: str, device: str):
     model = GPT(GPTConfig(**ckpt["config"]))
     model.load_state_dict(ckpt["model"])
     model.to(device).eval()
-    tok = Tokenizer.from_file(os.path.join(data_dir, "tokenizer.json"))
+    if "tokenizer" in ckpt:  # newer checkpoints carry their own tokenizer
+        tok = Tokenizer.from_str(ckpt["tokenizer"])
+    else:
+        tok = Tokenizer.from_file(os.path.join(data_dir, "tokenizer.json"))
     return model, tok, ckpt
 
 
 def stream(model, tok, ids: list[int], args, device) -> str:
     stop = {tok.token_to_id(END), tok.token_to_id(EOT)}
-    x = torch.tensor([ids], device=device)
+    cfg = SP.SamplerConfig(temperature=args.temperature, top_k=args.top_k, min_p=args.min_p,
+                           dry_multiplier=args.dry, breakers=stop)
     out: list[int] = []
     printed = ""
-    for t in model.generate(x, args.max_tokens, args.temperature, args.top_k, stop_ids=stop):
+    for t in SP.generate(model, ids, args.max_tokens, cfg, stop):
         if t in stop:
             break
         out.append(t)
-        text = tok.decode(out)
-        if not text.endswith("�"):  # wait for complete UTF-8 sequences
+        text = pretty(tok.decode(out, skip_special_tokens=False))
+        if not text.endswith("\ufffd"):  # wait for complete UTF-8 sequences
             sys.stdout.write(text[len(printed):])
             sys.stdout.flush()
             printed = text
     print()
-    return tok.decode(out)
+    return tok.decode(out, skip_special_tokens=False)
+
+
+def pretty(text: str) -> str:
+    """Show thinking dimmed and tool calls in cyan (they're printed, never run); hide other control tokens."""
+    text = text.replace(THINK, "\033[2m(thinking) ").replace(END_THINK, "\033[0m\n")
+    text = text.replace(TOOL_CALL, "\n\033[36m[tool] ").replace(END_TOOL_CALL, "\033[0m\n")
+    for t in (USER, ASSISTANT, ULTRA, TOOL, END, EOT):
+        text = text.replace(t, "")
+    return text
 
 
 def main():
@@ -53,10 +67,14 @@ def main():
     ap.add_argument("--data", default="data")
     ap.add_argument("--device", default=None)
     ap.add_argument("--prompt")
-    ap.add_argument("--role", choices=["assistant", "user"], default="assistant", help="which side the model plays")
+    ap.add_argument("--role", choices=["assistant", "user", "ultra"], default="assistant",
+                    help="which voice the model plays (ultra needs an sft.py --target ultra checkpoint)")
     ap.add_argument("--raw", action="store_true")
     ap.add_argument("--temperature", type=float, default=0.8)
-    ap.add_argument("--top-k", type=int, default=50)
+    ap.add_argument("--top-k", type=int, default=0, help="0 = off (min-p adapts better)")
+    ap.add_argument("--min-p", type=float, default=0.05, help="drop tokens below this fraction of the top token's p")
+    ap.add_argument("--dry", type=float, default=0.8,
+                    help="DRY repetition multiplier: penalizes only tokens that extend an earlier sequence (0 = off)")
     ap.add_argument("--max-tokens", type=int, default=300)
     ap.add_argument("--seed", type=int, default=None)
     args = ap.parse_args()
@@ -65,7 +83,8 @@ def main():
         torch.manual_seed(args.seed)
     device = pick_device(args.device)
     model, tok, ckpt = load(args.out, args.data, device)
-    print(f"loaded {model.num_params() / 1e6:.1f}M params, iter {ckpt['iter']}, val loss {ckpt['best_val']:.3f}",
+    tag = f", sft target {ckpt['sft_target']}" if ckpt.get("sft_target") else ""
+    print(f"loaded {model.num_params() / 1e6:.1f}M params, iter {ckpt['iter']}, val loss {ckpt['best_val']:.3f}{tag}",
           file=sys.stderr)
 
     if args.raw:
@@ -74,7 +93,9 @@ def main():
         stream(model, tok, ids, args, device)
         return
 
-    me, bot = (USER, ASSISTANT) if args.role == "assistant" else (ASSISTANT, USER)
+    me, bot = {"assistant": (USER, ASSISTANT), "user": (ASSISTANT, USER), "ultra": (USER, ULTRA)}[args.role]
+    if tok.token_to_id(bot) is None:
+        raise SystemExit(f"this checkpoint has no {bot} token; train one with: sft.py --target {args.role}")
     history = ""
     while True:
         if args.prompt is not None:
